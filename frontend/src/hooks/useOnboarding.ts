@@ -1,38 +1,37 @@
-import { useState, useEffect } from 'react';
-import { useAuth } from '../context/AuthContext';
+// frontend/src/hooks/useOnboarding.ts
+//
+// Antes, `hasSeenOnboarding` começava sempre como `false` e só era lido do
+// localStorage num useEffect. Resultado: no primeiro render o OnboardingGate
+// redirecionava para /onboarding, que via "já visto" e fazia
+// window.location.href = "/" — recarregando a página em LOOP para quem já
+// tinha visto as boas-vindas. Agora o valor é lido de forma síncrona.
 
-const STORAGE_KEY_PREFIX = 'atlascapital:onboarding_seen:';
+import { useCallback, useMemo, useState } from "react";
+import { useAuth } from "../context/AuthContext";
+import { readItem, writeItem } from "../lib/storage";
+
+const STORAGE_KEY_PREFIX = "atlascapital:onboarding_seen:";
+
+function storageKey(userId: string) {
+  return `${STORAGE_KEY_PREFIX}${userId}`;
+}
 
 export function useOnboarding() {
-  const { user, isAuthenticated } = useAuth();
-  const [hasSeenOnboarding, setHasSeenOnboarding] = useState(false);
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
+  // Força nova leitura depois de marcar como visto
+  const [version, setVersion] = useState(0);
 
-  useEffect(() => {
-    console.log('[useOnboarding] useEffect: isAuthenticated=', isAuthenticated, 'user=', user);
-    if (!isAuthenticated || !user?.id) {
-      console.log('[useOnboarding] Usuário não autenticado ou sem ID. Setando hasSeenOnboarding = false');
-      setHasSeenOnboarding(false);
-      return;
-    }
-    const key = `${STORAGE_KEY_PREFIX}${user.id}`;
-    const seen = localStorage.getItem(key) === 'true';
-    console.log(`[useOnboarding] Chave "${key}" = ${seen}`);
-    setHasSeenOnboarding(seen);
-  }, [isAuthenticated, user]);
+  const hasSeenOnboarding = useMemo(() => {
+    void version;
+    return userId ? readItem(storageKey(userId)) === "true" : false;
+  }, [userId, version]);
 
-  function markOnboardingAsSeen() {
-    console.log('[useOnboarding] markOnboardingAsSeen chamado');
-    if (!user?.id) {
-      console.log('[useOnboarding] Sem userId, usando fallback global');
-      localStorage.setItem('atlascapital:onboarding_seen', 'true');
-      setHasSeenOnboarding(true);
-      return;
-    }
-    const key = `${STORAGE_KEY_PREFIX}${user.id}`;
-    localStorage.setItem(key, 'true');
-    console.log(`[useOnboarding] Chave "${key}" definida como "true"`);
-    setHasSeenOnboarding(true);
-  }
+  const markOnboardingAsSeen = useCallback(() => {
+    if (!userId) return;
+    writeItem(storageKey(userId), "true");
+    setVersion((v) => v + 1);
+  }, [userId]);
 
   return { hasSeenOnboarding, markOnboardingAsSeen };
 }

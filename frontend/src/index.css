@@ -1,104 +1,213 @@
 /* ------------------------------------------------------------------
-   DESIGN TOKENS — tema "Atlas" (azul profundo + dourado)
-   Pensado como uma sala de operações de investimentos à noite:
-   fundo quase-preto azulado, painéis em vidro fosco, e um dourado
-   sóbrio reservado só para o que realmente importa (destaques,
-   números principais, estado ativo da navegação).
-   Se quiser trocar uma cor do projeto inteiro, troque só aqui.
+   ATLAS DESIGN SYSTEM — tokens globais
+   Identidade original preservada: azul-marinho profundo + dourado sóbrio,
+   Sora para títulos e números, Inter para texto corrido.
+   Toda cor, espaço, raio, sombra e tempo de animação sai daqui.
 ------------------------------------------------------------------- */
 :root {
-  /* Fundo: camadas de azul-marinho quase preto, criando profundidade */
+  /* Superfícies */
   --bg-base: #070c14;
   --bg-elevated: #0d1826;
   --bg-surface: #101d2f;
   --bg-surface-hover: #16263b;
+  --bg-inset: #0a1420;
+  --bg-overlay: rgba(4, 8, 14, 0.72);
   --border-subtle: rgba(148, 163, 184, 0.12);
-  --border-strong: rgba(148, 163, 184, 0.22);
+  --border-strong: rgba(148, 163, 184, 0.24);
+  --border-focus: rgba(232, 200, 116, 0.65);
 
-  /* Dourado — a cor de assinatura do produto. Usar com moderação. */
+  /* Dourado — cor de assinatura. Reservado a destaques e ações primárias. */
+  --gold-300: #f1dc9f;
   --gold-400: #e8c874;
   --gold-500: #d4af37;
   --gold-600: #b3901f;
+  --gold-ink: #1b1505; /* texto sobre fundo dourado (contraste AA) */
+  --gold-soft: rgba(212, 175, 55, 0.12);
   --gold-glow: rgba(212, 175, 55, 0.25);
 
-  /* Ciano — apoio secundário (links, ícones informativos) */
+  /* Ciano — apoio informativo */
   --cyan-400: #5fd4e0;
   --cyan-500: #22b8c9;
+  --cyan-soft: rgba(95, 212, 224, 0.12);
 
-  /* Texto */
+  /* Texto (muted ajustado para contraste >= 4.5:1 sobre o fundo) */
   --text-primary: #eef2f7;
-  --text-secondary: #97a3b6;
-  --text-muted: #5f6b80;
+  --text-secondary: #a3afc2;
+  --text-muted: #7f8ba0;
 
-  /* Verde / vermelho ajustados para bom contraste em fundo escuro */
+  /* Semânticas */
   --green-400: #3ddc84;
   --green-bg: rgba(61, 220, 132, 0.12);
   --red-400: #ff6b6b;
   --red-bg: rgba(255, 107, 107, 0.12);
+  --amber-400: #f5b544;
+  --amber-bg: rgba(245, 181, 68, 0.12);
 
-  /* Espaçamento e forma */
-  --radius-sm: 10px;
-  --radius-md: 16px;
-  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 20px 40px rgba(0, 0, 0, 0.35);
-  --shadow-gold: 0 8px 24px var(--gold-glow);
+  /* Paleta categórica dos gráficos (ordem fixa = mesma cor para a mesma posição) */
+  --chart-1: #d4af37;
+  --chart-2: #5fd4e0;
+  --chart-3: #8b7cf6;
+  --chart-4: #3ddc84;
+  --chart-5: #f08a5d;
+  --chart-6: #e86fa5;
+  --chart-7: #7f8ba0;
+  --chart-grid: rgba(148, 163, 184, 0.12);
+  --chart-axis: #8a96aa;
 
-  /* Tipografia: Sora para títulos/números (geométrica, confiante),
-     Inter para texto corrido (alta legibilidade em telas pequenas) */
+  /* Espaçamento (base 4px) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 40px;
+  --space-9: 56px;
+
+  /* Tipografia */
   --font-display: "Sora", "Segoe UI", system-ui, sans-serif;
   --font-body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --text-2xs: 11px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-md: 15px;
+  --text-lg: 17px;
+  --text-xl: 20px;
+  --text-2xl: 24px;
+  --text-3xl: clamp(24px, 2.2vw + 14px, 30px);
+  --leading-tight: 1.25;
+  --leading-normal: 1.55;
+
+  /* Forma */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-pill: 999px;
+
+  /* Sombras */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 12px 32px rgba(0, 0, 0, 0.28);
+  --shadow-pop: 0 24px 60px rgba(0, 0, 0, 0.5);
+  --shadow-gold: 0 8px 24px var(--gold-glow);
+  --focus-ring: 0 0 0 3px rgba(212, 175, 55, 0.35);
+
+  /* Movimento */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-fast: 140ms;
+  --dur-base: 220ms;
+  --dur-slow: 480ms;
+
+  /* Camadas */
+  --z-topbar: 40;
+  --z-sidebar: 60;
+  --z-modal: 100;
+  --z-toast: 120;
+
+  /* Layout */
+  --sidebar-width: 256px;
+  --content-max: 1200px;
 
   font-family: var(--font-body);
+  font-size: var(--text-base);
+  line-height: var(--leading-normal);
   color-scheme: dark;
+  -webkit-text-size-adjust: 100%;
 }
 
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
 html {
   scroll-behavior: smooth;
+  scrollbar-gutter: stable;
 }
 
 html,
 body,
 #root {
-  height: 100%;
+  min-height: 100%;
 }
 
 body {
   margin: 0;
-  background: var(--bg-base);
-  background-image: radial-gradient(circle at 15% 0%, rgba(212, 175, 55, 0.06), transparent 45%),
-    radial-gradient(circle at 85% 20%, rgba(34, 184, 201, 0.05), transparent 40%);
+  background-color: var(--bg-base);
+  background-image: radial-gradient(circle at 12% -10%, rgba(212, 175, 55, 0.07), transparent 42%),
+    radial-gradient(circle at 92% 10%, rgba(34, 184, 201, 0.05), transparent 38%);
   background-attachment: fixed;
   color: var(--text-primary);
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
 h1,
 h2,
 h3,
-p {
+h4,
+p,
+figure {
   margin: 0;
 }
 
 h1,
 h2,
-h3 {
+h3,
+h4 {
   font-family: var(--font-display);
+  line-height: var(--leading-tight);
+  letter-spacing: -0.01em;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
 }
 
 button {
-  font-family: inherit;
+  cursor: pointer;
 }
 
-/* Foco visível no teclado (acessibilidade) */
+button:disabled {
+  cursor: not-allowed;
+}
+
+a {
+  color: var(--gold-400);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+img,
+svg {
+  display: block;
+  max-width: 100%;
+}
+
+/* Foco visível só para teclado */
 :focus-visible {
   outline: 2px solid var(--gold-500);
   outline-offset: 2px;
+  border-radius: 4px;
 }
 
-/* Barra de rolagem discreta, combinando com o tema escuro */
+::selection {
+  background: rgba(212, 175, 55, 0.3);
+}
+
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
@@ -108,21 +217,92 @@ button {
 }
 ::-webkit-scrollbar-thumb {
   background: var(--bg-surface-hover);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
+  border: 2px solid var(--bg-base);
 }
 
-/* Respeita quem prefere menos animação */
+/* Utilitários globais */
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.positive {
+  color: var(--green-400);
+}
+
+.negative {
+  color: var(--red-400);
+}
+
+.skip-link {
+  position: fixed;
+  top: var(--space-2);
+  left: var(--space-2);
+  z-index: 200;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--gold-500);
+  color: var(--gold-ink);
+  font-weight: 700;
+  transform: translateY(-160%);
+  transition: transform var(--dur-base) var(--ease-out);
+}
+
+.skip-link:focus {
+  transform: translateY(0);
+  text-decoration: none;
+}
+
+@keyframes atlas-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes atlas-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes atlas-shimmer {
+  from {
+    background-position: -200% 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
+}
+
+/* Respeita quem prefere menos movimento (agora também para as animações
+   feitas em JS: os hooks consultam a mesma media query). */
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
-  * {
+  *,
+  *::before,
+  *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
-}
-
-:root {
-  --radius-lg: 16px;
 }

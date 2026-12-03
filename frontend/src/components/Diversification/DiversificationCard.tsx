@@ -1,100 +1,107 @@
 // frontend/src/components/Diversification/DiversificationCard.tsx
+// Concentração por setor (backend Python). Não refaz a chamada a cada
+// atualização silenciosa da carteira: só quando a composição muda.
 
-import { useEffect, useState } from "react";
-import { Lightbulb, PieChart } from "lucide-react";
-import styles from "./DiversificationCard.module.css";
+import { useEffect, useMemo, useState } from "react";
+import { Lightbulb, Layers } from "lucide-react";
 import { getDiversification } from "../../services/aiService";
+import { getErrorMessage } from "../../lib/http";
+import { formatCurrency, formatPercent } from "../../lib/format";
 import type { DiversificationResponse } from "../../types/aiFeatures";
 import type { StockWithMetrics } from "../../types/stock";
+import { Card, CardHeader, EmptyState, ErrorState, LoadingBlock, cx } from "../ui";
+import { useInView } from "../../hooks/useInView";
+import styles from "./DiversificationCard.module.css";
 
-interface DiversificationCardProps {
-  stocks: StockWithMetrics[];
-}
+const RISK_LABEL = { baixo: "Risco baixo", médio: "Risco médio", alto: "Risco alto" } as const;
 
-const RISK_CLASS: Record<string, string> = {
-  baixo: styles.riskBaixo,
-  médio: styles.riskMedio,
-  alto: styles.riskAlto,
-};
-
-export function DiversificationCard({ stocks }: DiversificationCardProps) {
+export function DiversificationCard({ stocks }: { stocks: StockWithMetrics[] }) {
   const [data, setData] = useState<DiversificationResponse | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const { ref, inView } = useInView<HTMLDivElement>();
+
+  // Assinatura da composição: evita requisições quando nada relevante mudou.
+  const signature = useMemo(
+    () => stocks.map((s) => `${s.ticker}:${s.quantity}:${s.currentPrice}`).sort().join("|"),
+    [stocks],
+  );
 
   useEffect(() => {
     if (stocks.length === 0) {
       setData(null);
-      setIsLoading(false);
+      setError(null);
       return;
     }
-
-    let isCancelled = false;
+    const controller = new AbortController();
     setIsLoading(true);
     setError(null);
-
-    getDiversification(stocks)
-      .then((result) => {
-        if (!isCancelled) setData(result);
-      })
-      .catch(() => {
-        if (!isCancelled) setError("Não foi possível carregar a análise de diversificação. O backend Python está rodando?");
+    getDiversification(stocks, controller.signal)
+      .then(setData)
+      .catch((err) => {
+        if (!controller.signal.aborted) setError(getErrorMessage(err, "Não foi possível analisar a diversificação."));
       })
       .finally(() => {
-        if (!isCancelled) setIsLoading(false);
+        if (!controller.signal.aborted) setIsLoading(false);
       });
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [stocks]);
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signature, attempt]);
 
   return (
-    <div className={styles.card}>
-      <div className={styles.header}>
-        <div className={styles.titleRow}>
-          <div className={styles.iconBadge}>
-            <PieChart size={17} />
-          </div>
-          <div className={styles.title}>Dica de diversificação</div>
-        </div>
-        {data && (
-          <span className={`${styles.riskBadge} ${RISK_CLASS[data.concentrationRisk]}`}>
-            Risco {data.concentrationRisk}
-          </span>
-        )}
-      </div>
+    <Card>
+      <CardHeader
+        icon={<Layers size={18} />}
+        title="Diversificação por setor"
+        subtitle="Quanto do patrimônio está em cada setor da economia"
+        actions={
+          data && stocks.length > 0 && (
+            <span className={cx(styles.riskBadge, styles[`risk_${data.concentrationRisk === "médio" ? "medio" : data.concentrationRisk}`])}>
+              {RISK_LABEL[data.concentrationRisk]}
+            </span>
+          )
+        }
+      />
 
-      {isLoading && <div className={styles.loadingState}>Analisando sua carteira...</div>}
-      {error && !isLoading && <div className={styles.errorState}>{error}</div>}
-      {!isLoading && !error && stocks.length === 0 && (
-        <div className={styles.emptyState}>Cadastre ações para receber uma análise de diversificação.</div>
-      )}
-
-      {!isLoading && !error && data && data.sectorBreakdown.length > 0 && (
-        <>
-          <div className={styles.bars}>
-            {data.sectorBreakdown.map((item) => (
-              <div className={styles.barRow} key={item.sector}>
-                <span className={styles.barLabel}>{item.sector}</span>
-                <div className={styles.barTrack}>
-                  <div className={styles.barFill} style={{ width: `${item.percent}%` }} />
+      {stocks.length === 0 ? (
+        <EmptyState compact title="Nada para analisar ainda" description="Cadastre ações para receber a análise de diversificação." />
+      ) : error ? (
+        <ErrorState compact message={error} onRetry={() => setAttempt((n) => n + 1)} isRetrying={isLoading} />
+      ) : !data ? (
+        <LoadingBlock label="Analisando sua carteira..." lines={4} />
+      ) : (
+        <div ref={ref} className={cx(styles.content, isLoading && styles.refreshing)}>
+          <ul className={styles.bars}>
+            {data.sectorBreakdown.map((item, index) => (
+              <li className={styles.barRow} key={item.sector}>
+                <div className={styles.barHeader}>
+                  <span className={cx(styles.barLabel, item.sector === "Não classificado" && styles.muted)}>{item.sector}</span>
+                  <span className={styles.barValue}>
+                    {formatPercent(item.percent, { signed: false })}
+                    <span className={styles.barMoney}>{formatCurrency(item.value)}</span>
+                  </span>
                 </div>
-                <span className={styles.barPercent}>{item.percent.toFixed(1)}%</span>
-              </div>
+                <div className={styles.barTrack} role="presentation">
+                  <div
+                    className={cx(styles.barFill, item.sector === "Não classificado" && styles.barFillMuted)}
+                    style={{ transform: `scaleX(${inView ? item.percent / 100 : 0})`, transitionDelay: `${index * 60}ms` }}
+                  />
+                </div>
+              </li>
             ))}
-          </div>
+          </ul>
 
-          <div className={styles.suggestions}>
+          <ul className={styles.suggestions}>
             {data.suggestions.map((suggestion) => (
-              <div className={styles.suggestion} key={suggestion}>
-                <Lightbulb size={14} className={styles.suggestionIcon} />
+              <li className={styles.suggestion} key={suggestion}>
+                <Lightbulb size={15} className={styles.suggestionIcon} aria-hidden="true" />
                 <span>{suggestion}</span>
-              </div>
+              </li>
             ))}
-          </div>
-        </>
+          </ul>
+        </div>
       )}
-    </div>
+    </Card>
   );
 }

@@ -1,7 +1,6 @@
-// Uma linha fininha no topo da tela que cresce da esquerda pra direita
-// conforme o usuário rola a página — dá pra "sentir" quanto falta de
-// conteúdo ali embaixo. Atualizamos com um scroll listener simples;
-// como é só uma barra, não precisamos de GSAP aqui.
+// frontend/src/components/ScrollProgress/ScrollProgress.tsx
+// Linha no topo que acompanha o progresso de leitura. Atualizada no máximo
+// uma vez por frame e via transform (sem recalcular layout).
 
 import { useEffect, useRef } from "react";
 import styles from "./ScrollProgress.module.css";
@@ -10,25 +9,28 @@ export function ScrollProgress() {
   const fillRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    function updateProgress() {
-      const scrollableHeight = document.documentElement.scrollHeight - window.innerHeight;
-      const progress = scrollableHeight > 0 ? (window.scrollY / scrollableHeight) * 100 : 0;
-      if (fillRef.current) {
-        fillRef.current.style.width = `${Math.min(100, Math.max(0, progress))}%`;
-      }
+    let frame = 0;
+    function update() {
+      frame = 0;
+      const scrollable = document.documentElement.scrollHeight - window.innerHeight;
+      const progress = scrollable > 0 ? Math.min(1, Math.max(0, window.scrollY / scrollable)) : 0;
+      if (fillRef.current) fillRef.current.style.transform = `scaleX(${progress})`;
     }
-
-    updateProgress();
-    window.addEventListener("scroll", updateProgress, { passive: true });
-    window.addEventListener("resize", updateProgress);
+    function schedule() {
+      if (!frame) frame = requestAnimationFrame(update);
+    }
+    update();
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
     return () => {
-      window.removeEventListener("scroll", updateProgress);
-      window.removeEventListener("resize", updateProgress);
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
     };
   }, []);
 
   return (
-    <div className={styles.track}>
+    <div className={styles.track} aria-hidden="true">
       <div className={styles.fill} ref={fillRef} />
     </div>
   );

@@ -1,174 +1,110 @@
 // frontend/src/pages/Auth/RegisterPage.tsx
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Link, useNavigate } from "react-router-dom";
-import { Eye, EyeOff, Lock, Mail, User, UserPlus } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Mail, User, UserPlus } from "lucide-react";
 import { AuthLayout } from "./AuthLayout";
+import { IconInput, PasswordInput } from "./AuthInputs";
 import formStyles from "./AuthForm.module.css";
-import { registerSchema } from "./authSchemas";
+import { passwordStrength, registerSchema } from "./authSchemas";
 import type { RegisterFormValues } from "./authSchemas";
 import { useAuth } from "../../context/AuthContext";
-import { AuthError } from "../../types/auth";
+import { Button, Field, InlineAlert, cx } from "../../components/ui";
+import { pushToast } from "../../components/Toast/toastStore";
+import { ApiError, getErrorMessage } from "../../lib/http";
+
+const FIELDS = ["name", "email", "password"] as const;
 
 export function RegisterPage() {
   const { register: registerUser } = useAuth();
-  const navigate = useNavigate();
-  const [showPassword, setShowPassword] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const {
     register,
     handleSubmit,
-    formState: { errors },
+    watch,
+    setError,
+    setFocus,
+    formState: { errors, isSubmitting },
   } = useForm<RegisterFormValues>({
     resolver: zodResolver(registerSchema),
     defaultValues: { name: "", email: "", password: "", confirmPassword: "" },
+    mode: "onTouched",
   });
+
+  useEffect(() => {
+    setFocus("name");
+  }, [setFocus]);
+
+  const password = watch("password");
+  const strength = passwordStrength(password);
 
   async function onValid(values: RegisterFormValues) {
     setFormError(null);
-    setIsSubmitting(true);
-    console.log('[RegisterPage] Tentando registrar:', values.email);
-    
     try {
       const user = await registerUser(values);
-      console.log('[RegisterPage] Registro bem-sucedido:', user);
-      
-      // O token já foi salvo no authService.register
-      // Redireciona para o Dashboard
-      navigate("/", { replace: true });
+      pushToast(`Conta criada. Boas-vindas, ${user.name.split(" ")[0]}!`, "success");
+      // O PublicOnlyRoute leva ao app; na primeira visita, às boas-vindas.
     } catch (error) {
-      console.error('[RegisterPage] Erro no registro:', error);
-      setFormError(
-        error instanceof AuthError ? error.message : "Não foi possível criar a conta. Tente novamente."
-      );
-    } finally {
-      setIsSubmitting(false);
+      if (error instanceof ApiError) {
+        for (const field of FIELDS) {
+          if (error.fieldErrors[field]) setError(field, { message: error.fieldErrors[field] });
+        }
+        if (error.status === 409) setFocus("email");
+      }
+      setFormError(getErrorMessage(error, "Não foi possível criar a conta. Tente novamente."));
     }
   }
 
   return (
     <AuthLayout
       title="Crie sua conta"
-      subtitle="Preencha os dados abaixo e comece a organizar sua carteira."
+      subtitle="Leva menos de um minuto. Depois é só cadastrar suas ações."
       footer={
         <span>
-          Já tem uma conta?{" "}
+          Já tem conta?{" "}
           <Link className={formStyles.link} to="/login">
-            Faça login
+            Entrar
           </Link>
         </span>
       }
     >
       <form className={formStyles.form} onSubmit={handleSubmit(onValid)} noValidate>
-        {formError && <div className={formStyles.formError}>{formError}</div>}
+        {formError && <InlineAlert>{formError}</InlineAlert>}
 
-        <div className={formStyles.field}>
-          <label className={formStyles.label} htmlFor="name">
-            Nome completo
-          </label>
-          <div className={formStyles.inputWrapper}>
-            <span className={formStyles.inputIcon}>
-              <User size={18} />
-            </span>
-            <input
-              id="name"
-              autoComplete="name"
-              className={`${formStyles.input} ${errors.name ? formStyles.inputError : ""}`}
-              placeholder="Seu nome completo"
-              aria-invalid={Boolean(errors.name)}
-              {...register("name")}
-            />
+        <Field label="Nome" error={errors.name?.message}>
+          <IconInput icon={<User size={17} />} autoComplete="name" placeholder="Seu nome" {...register("name")} />
+        </Field>
+
+        <Field label="E-mail" error={errors.email?.message}>
+          <IconInput icon={<Mail size={17} />} type="email" autoComplete="email" inputMode="email" placeholder="voce@email.com" {...register("email")} />
+        </Field>
+
+        <Field label="Senha" error={errors.password?.message} hint="Mínimo de 8 caracteres, com letras e números.">
+          <PasswordInput autoComplete="new-password" placeholder="Crie uma senha" {...register("password")} />
+        </Field>
+
+        {password && (
+          <div className={cx(formStyles.strength, formStyles[`strength${strength.score}`])} aria-live="polite">
+            <div className={formStyles.strengthBars} aria-hidden="true">
+              <span className={formStyles.strengthBar} />
+              <span className={formStyles.strengthBar} />
+              <span className={formStyles.strengthBar} />
+              <span className={formStyles.strengthBar} />
+            </div>
+            <span>Força: {strength.label}</span>
           </div>
-          {errors.name && (
-            <span className={formStyles.errorMessage}>{errors.name.message}</span>
-          )}
-        </div>
+        )}
 
-        <div className={formStyles.field}>
-          <label className={formStyles.label} htmlFor="email">
-            E-mail
-          </label>
-          <div className={formStyles.inputWrapper}>
-            <span className={formStyles.inputIcon}>
-              <Mail size={18} />
-            </span>
-            <input
-              id="email"
-              type="email"
-              autoComplete="email"
-              className={`${formStyles.input} ${errors.email ? formStyles.inputError : ""}`}
-              placeholder="voce@email.com"
-              aria-invalid={Boolean(errors.email)}
-              {...register("email")}
-            />
-          </div>
-          {errors.email && (
-            <span className={formStyles.errorMessage}>{errors.email.message}</span>
-          )}
-        </div>
+        <Field label="Confirmar senha" error={errors.confirmPassword?.message}>
+          <PasswordInput autoComplete="new-password" placeholder="Repita a senha" {...register("confirmPassword")} />
+        </Field>
 
-        <div className={formStyles.field}>
-          <label className={formStyles.label} htmlFor="password">
-            Senha
-          </label>
-          <div className={formStyles.inputWrapper}>
-            <span className={formStyles.inputIcon}>
-              <Lock size={18} />
-            </span>
-            <input
-              id="password"
-              type={showPassword ? "text" : "password"}
-              autoComplete="new-password"
-              className={`${formStyles.input} ${errors.password ? formStyles.inputError : ""}`}
-              placeholder="Mínimo 6 caracteres"
-              aria-invalid={Boolean(errors.password)}
-              {...register("password")}
-            />
-            <button
-              type="button"
-              className={formStyles.toggleVisibility}
-              onClick={() => setShowPassword((show) => !show)}
-              aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
-            >
-              {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-            </button>
-          </div>
-          {errors.password && (
-            <span className={formStyles.errorMessage}>{errors.password.message}</span>
-          )}
-        </div>
-
-        <div className={formStyles.field}>
-          <label className={formStyles.label} htmlFor="confirmPassword">
-            Confirmar senha
-          </label>
-          <div className={formStyles.inputWrapper}>
-            <span className={formStyles.inputIcon}>
-              <Lock size={18} />
-            </span>
-            <input
-              id="confirmPassword"
-              type={showPassword ? "text" : "password"}
-              autoComplete="new-password"
-              className={`${formStyles.input} ${errors.confirmPassword ? formStyles.inputError : ""}`}
-              placeholder="Repita a senha"
-              aria-invalid={Boolean(errors.confirmPassword)}
-              {...register("confirmPassword")}
-            />
-          </div>
-          {errors.confirmPassword && (
-            <span className={formStyles.errorMessage}>{errors.confirmPassword.message}</span>
-          )}
-        </div>
-
-        <button type="submit" className={formStyles.submitButton} disabled={isSubmitting}>
-          <UserPlus size={18} />
-          {isSubmitting ? "Criando conta..." : "Criar conta"}
-        </button>
+        <Button type="submit" variant="primary" size="lg" fullWidth icon={<UserPlus size={18} />} isLoading={isSubmitting} loadingText="Criando conta..." className={formStyles.submit}>
+          Criar conta
+        </Button>
       </form>
     </AuthLayout>
   );

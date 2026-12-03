@@ -1,34 +1,42 @@
-// Hook que anima um número "subindo" do zero até o valor final,
-// tipo os contadores que sites de investimento usam para mostrar
-// o patrimônio "crescendo" na tela assim que ela carrega.
-//
-// Como funciona: guardamos o valor animado em um "state" (displayValue).
-// O GSAP vai, a cada frame, calcular um valor intermediário entre 0 e o
-// valor final, e a gente atualiza o state com esse número. O React então
-// redesenha o texto na tela com o número mais atual.
+// frontend/src/hooks/useCountUp.ts
+// Anima um número do valor ANTERIOR até o novo (não mais sempre a partir do
+// zero), com requestAnimationFrame. Respeita "reduzir movimento".
 
 import { useEffect, useRef, useState } from "react";
-import { gsap } from "gsap";
+import { prefersReducedMotion } from "./useReducedMotion";
 
-export function useCountUp(targetValue: number, durationInSeconds = 1.4) {
-  const [displayValue, setDisplayValue] = useState(0);
-  // Guardamos um objeto simples só para o GSAP poder "animar" uma
-  // propriedade dele (o GSAP precisa de um objeto para tornar isso fácil).
-  const counter = useRef({ value: 0 });
+function easeOutCubic(t: number): number {
+  return 1 - Math.pow(1 - t, 3);
+}
+
+export function useCountUp(target: number, durationMs = 900): number {
+  const [value, setValue] = useState(() => (prefersReducedMotion() ? target : 0));
+  const fromRef = useRef(value);
+  const frameRef = useRef<number | null>(null);
 
   useEffect(() => {
-    const tween = gsap.to(counter.current, {
-      value: targetValue,
-      duration: durationInSeconds,
-      ease: "power2.out",
-      onUpdate: () => setDisplayValue(counter.current.value),
-    });
+    if (!Number.isFinite(target)) return;
+    const from = fromRef.current;
+    if (prefersReducedMotion() || from === target) {
+      fromRef.current = target;
+      setValue(target);
+      return;
+    }
+
+    const start = performance.now();
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - start) / durationMs);
+      const current = from + (target - from) * easeOutCubic(progress);
+      fromRef.current = current;
+      setValue(progress >= 1 ? target : current);
+      if (progress < 1) frameRef.current = requestAnimationFrame(tick);
+    };
+    frameRef.current = requestAnimationFrame(tick);
 
     return () => {
-      tween.kill();
+      if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [targetValue]);
+  }, [target, durationMs]);
 
-  return displayValue;
+  return value;
 }

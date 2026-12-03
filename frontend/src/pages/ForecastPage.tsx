@@ -1,236 +1,205 @@
 // frontend/src/pages/ForecastPage.tsx
+//
+// Projeção estatística sobre FECHAMENTOS REAIS (Yahoo Finance via API Node).
+// Antes, a API Python inventava 90 dias de preços passados (passeio
+// aleatório) e o gráfico os exibia como se fossem históricos.
 
-import { useState } from "react";
-import {
-  Area,
-  CartesianGrid,
-  ComposedChart,
-  Line,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import type { TooltipProps } from "recharts";
-import { TrendingDown, TrendingUp, Minus, Sparkles } from "lucide-react";
-import forecastStyles from "./ForecastPage.module.css";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Info, LineChart, Minus, RefreshCw, TrendingDown, TrendingUp } from "lucide-react";
+import pageStyles from "./Page.module.css";
+import styles from "./ForecastPage.module.css";
 import { PageHeader } from "../components/PageHeader/PageHeader";
 import { Reveal } from "../components/Reveal/Reveal";
-import { useWalletContext } from "../components/Layout/AppShell";
+import { ForecastChart } from "../components/charts/ForecastChart";
+import { Button, Card, CardHeader, EmptyState, ErrorState, Field, SegmentedControl, SelectModal, Skeleton, cx } from "../components/ui";
+import { usePortfolio } from "../context/PortfolioContext";
+import { marketService } from "../services/stockService";
 import { getForecast } from "../services/aiService";
-import { StockSelector } from "../components/StockSelector/StockSelector";
-import type { ForecastResponse, HorizonDays } from "../types/aiFeatures";
+import { getErrorMessage } from "../lib/http";
+import { formatCurrency, formatDateTime, formatIsoDay, formatPercent } from "../lib/format";
+import type { ForecastResponse, HorizonDays, Trend } from "../types/aiFeatures";
 
-const HORIZON_OPTIONS: HorizonDays[] = [7, 30, 90];
-
-function formatCurrency(value: number): string {
-  return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-}
-
-function formatDateLabel(iso: string): string {
-  const [, month, day] = iso.split("-");
-  return `${day}/${month}`;
-}
-
-interface ChartRow {
-  date: string;
-  price?: number;
-  predictedPrice?: number;
-  lowerBound?: number;
-  bandWidth?: number;
-}
-
-function buildChartData(forecast: ForecastResponse): ChartRow[] {
-  const recentHistory = forecast.historical.slice(-30);
-  const historyRows: ChartRow[] = recentHistory.map((point) => ({
-    date: point.date,
-    price: point.price,
-  }));
-
-  const forecastRows: ChartRow[] = forecast.forecast.map((point) => ({
-    date: point.date,
-    predictedPrice: point.predictedPrice,
-    lowerBound: point.lowerBound,
-    bandWidth: point.upperBound - point.lowerBound,
-  }));
-
-  if (historyRows.length > 0) {
-    const lastHistory = historyRows[historyRows.length - 1];
-    forecastRows.unshift({ date: lastHistory.date, predictedPrice: lastHistory.price });
-  }
-
-  return [...historyRows, ...forecastRows];
-}
-
-function CustomTooltip({ active, payload, label }: TooltipProps<number, string>) {
-  if (!active || !payload || payload.length === 0) return null;
-  const priceEntry = payload.find((entry) => entry.dataKey === "price");
-  const predictedEntry = payload.find((entry) => entry.dataKey === "predictedPrice");
-
-  return (
-    <div className={forecastStyles.tooltip}>
-      <strong>{formatDateLabel(String(label))}</strong>
-      {priceEntry && typeof priceEntry.value === "number" && <div>Histórico: {formatCurrency(priceEntry.value)}</div>}
-      {predictedEntry && typeof predictedEntry.value === "number" && (
-        <div>Previsto: {formatCurrency(predictedEntry.value)}</div>
-      )}
-    </div>
-  );
-}
-
-const TREND_ICON = { alta: TrendingUp, queda: TrendingDown, estável: Minus };
-const TREND_CLASS: Record<string, string> = {
-  alta: forecastStyles.trendAlta,
-  queda: forecastStyles.trendQueda,
-  estável: forecastStyles.trendEstavel,
+const TREND: Record<Trend, { label: string; icon: typeof TrendingUp; className: string }> = {
+  alta: { label: "Tendência de alta", icon: TrendingUp, className: styles.trendUp },
+  queda: { label: "Tendência de queda", icon: TrendingDown, className: styles.trendDown },
+  estável: { label: "Tendência estável", icon: Minus, className: styles.trendFlat },
 };
 
-export function ForecastPage() {
-  const { stocks } = useWalletContext();
+type Phase = "idle" | "history" | "forecast" | "done" | "error";
 
-  const [selectedTicker, setSelectedTicker] = useState(stocks[0]?.ticker ?? "");
+export function ForecastPage() {
+  const { positions, status: portfolioStatus } = usePortfolio();
+  const [ticker, setTicker] = useState("");
   const [horizonDays, setHorizonDays] = useState<HorizonDays>(30);
   const [result, setResult] = useState<ForecastResponse | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
+  const controllerRef = useRef<AbortController | null>(null);
 
-  const selectedStock = stocks.find((stock) => stock.ticker === selectedTicker);
+  const options = useMemo(
+    () =>
+      [...positions]
+        .sort((a, b) => a.ticker.localeCompare(b.ticker))
+        .map((p) => ({ value: p.ticker, label: p.ticker, description: p.name, meta: formatCurrency(p.currentPrice) })),
+    [positions],
+  );
 
-  async function handleForecast() {
-    if (!selectedStock) return;
-    setIsLoading(true);
+  // Seleciona o primeiro ativo assim que a carteira carrega
+  useEffect(() => {
+    if (!ticker && options.length > 0) setTicker(options[0].value);
+    if (ticker && options.length > 0 && !options.some((o) => o.value === ticker)) setTicker(options[0].value);
+  }, [options, ticker]);
+
+  const run = useCallback(async (selectedTicker: string, horizon: HorizonDays) => {
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
     setError(null);
+    setPhase("history");
     try {
-      const response = await getForecast(selectedStock.ticker, selectedStock.currentPrice, horizonDays);
+      const history = await marketService.getHistory(selectedTicker, "6mo", controller.signal);
+      if (controller.signal.aborted) return;
+      setPhase("forecast");
+      const response = await getForecast(
+        selectedTicker,
+        horizon,
+        history.points.map((point) => ({ date: point.date, price: point.close })),
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
       setResult(response);
-    } catch {
-      setError("Não foi possível gerar a previsão. Verifique se o backend Python está rodando em localhost:8000.");
-    } finally {
-      setIsLoading(false);
+      setPhase("done");
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setResult(null);
+      setError(getErrorMessage(err, "Não foi possível gerar a projeção."));
+      setPhase("error");
     }
-  }
+  }, []);
 
-  const TrendIcon = result ? TREND_ICON[result.trend] : null;
-  const chartData = result ? buildChartData(result) : [];
+  // Gera automaticamente ao escolher ativo/horizonte
+  useEffect(() => {
+    if (ticker) void run(ticker, horizonDays);
+  }, [ticker, horizonDays, run]);
+
+  useEffect(() => () => controllerRef.current?.abort(), []);
+
+  const isWorking = phase === "history" || phase === "forecast";
+  const trend = result ? TREND[result.trend] : null;
+  const portfolioLoading = portfolioStatus === "loading" || portfolioStatus === "idle";
 
   return (
-    <div>
-      <PageHeader title="Previsão" subtitle="Projeção de preço com base em tendência histórica" />
+    <div className={pageStyles.stack}>
+      <PageHeader title="Previsão" subtitle="Projeção estatística de preço a partir dos fechamentos reais dos últimos meses." />
 
-      <Reveal delay={0}>
-        {stocks.length === 0 ? (
-          <div className={forecastStyles.card}>
-            <div className={forecastStyles.emptyState}>
-              Cadastre ações na sua carteira para gerar uma previsão de preço.
-            </div>
-          </div>
-        ) : (
-          <>
-            <div className={forecastStyles.controls}>
-              <div className={forecastStyles.field}>
-                <StockSelector
-                  stocks={stocks.map((s) => ({ id: s.id, ticker: s.ticker, name: s.name }))}
-                  value={selectedTicker}
-                  onChange={setSelectedTicker}
-                  label="Ação"
-                  placeholder="Buscar ação..."
+      {portfolioLoading ? (
+        <Card><Skeleton height={320} radius={12} /></Card>
+      ) : positions.length === 0 ? (
+        <Card>
+          <EmptyState icon={<LineChart size={22} />} title="Nenhum ativo para projetar" description="Cadastre ações na sua carteira para gerar uma projeção de preço." />
+        </Card>
+      ) : (
+        <>
+          <Reveal>
+            <Card className={styles.controls} as="div">
+              <Field id="forecast-asset" label="Ativo">
+                <SelectModal
+                  id="forecast-asset"
+                  value={ticker}
+                  options={options}
+                  onChange={setTicker}
+                  modalTitle="Escolha o ativo"
+                  searchPlaceholder="Buscar por ticker ou empresa"
+                />
+              </Field>
+              <div className={styles.horizon}>
+                <span className={styles.controlLabel} id="forecast-horizon-label">Horizonte</span>
+                <SegmentedControl
+                  label="Horizonte da projeção"
+                  value={horizonDays}
+                  onChange={setHorizonDays}
+                  options={[
+                    { value: 7, label: "7 dias" },
+                    { value: 30, label: "30 dias" },
+                    { value: 90, label: "90 dias" },
+                  ]}
+                  fullWidth
                 />
               </div>
+              <Button
+                className={styles.runButton}
+                icon={<RefreshCw size={16} />}
+                onClick={() => ticker && void run(ticker, horizonDays)}
+                isLoading={isWorking}
+                loadingText={phase === "history" ? "Buscando histórico..." : "Calculando..."}
+                disabled={!ticker}
+              >
+                Recalcular
+              </Button>
+            </Card>
+          </Reveal>
 
-              <div className={forecastStyles.field}>
-                <span className={forecastStyles.label}>Horizonte</span>
-                <div className={forecastStyles.horizonGroup}>
-                  {HORIZON_OPTIONS.map((option) => (
-                    <button
-                      key={option}
-                      type="button"
-                      className={`${forecastStyles.horizonButton} ${
-                        horizonDays === option ? forecastStyles.horizonButtonActive : ""
-                      }`}
-                      onClick={() => setHorizonDays(option)}
-                    >
-                      {option} dias
-                    </button>
-                  ))}
+          <Reveal delay={0.05}>
+            <Card aria-busy={isWorking}>
+              {phase === "error" && error ? (
+                <ErrorState title="Projeção indisponível" message={error} onRetry={() => void run(ticker, horizonDays)} />
+              ) : !result ? (
+                <div className={styles.loading}>
+                  <Skeleton width="45%" height={18} />
+                  <Skeleton height={300} radius={12} />
+                  <span className="visually-hidden" role="status">Gerando projeção...</span>
                 </div>
-              </div>
+              ) : (
+                <div className={cx(styles.result, isWorking && styles.stale)}>
+                  <CardHeader
+                    icon={<LineChart size={18} />}
+                    title={`${result.ticker} · próximos ${result.horizonDays} dias`}
+                    subtitle={`Último fechamento em ${formatIsoDay(result.stats.lastDate)} · gerado em ${formatDateTime(result.generatedAt)}`}
+                    actions={
+                      trend && (
+                        <span className={cx(styles.trendBadge, trend.className)}>
+                          <trend.icon size={14} aria-hidden="true" /> {trend.label}
+                        </span>
+                      )
+                    }
+                  />
 
-              <button className={forecastStyles.submitButton} onClick={handleForecast} disabled={isLoading}>
-                <Sparkles size={16} />
-                {isLoading ? "Calculando..." : "Prever"}
-              </button>
-            </div>
-
-            <div className={forecastStyles.card}>
-              {error && <div className={forecastStyles.errorState}>{error}</div>}
-
-              {!error && !result && (
-                <div className={forecastStyles.emptyState}>
-                  Escolha uma ação e clique em "Prever" para ver a projeção.
-                </div>
-              )}
-
-              {!error && result && (
-                <>
-                  <div className={forecastStyles.cardHeader}>
-                    <div className={forecastStyles.cardTitle}>
-                      {result.ticker} · próximos {result.horizonDays} dias
+                  <dl className={styles.stats}>
+                    <div>
+                      <dt>Último fechamento</dt>
+                      <dd>{formatCurrency(result.stats.lastClose)}</dd>
                     </div>
-                    {TrendIcon && (
-                      <span className={`${forecastStyles.trendBadge} ${TREND_CLASS[result.trend]}`}>
-                        <TrendIcon size={14} />
-                        Tendência de {result.trend}
-                      </span>
-                    )}
-                  </div>
+                    <div>
+                      <dt>Projeção ao fim do período</dt>
+                      <dd>{formatCurrency(result.stats.finalPredicted)}</dd>
+                    </div>
+                    <div>
+                      <dt>Variação projetada</dt>
+                      <dd className={result.stats.changePercent >= 0 ? "positive" : "negative"}>{formatPercent(result.stats.changePercent)}</dd>
+                    </div>
+                    <div>
+                      <dt title="Quanto a reta explica a variação recente (0 a 1)">Aderência (R²)</dt>
+                      <dd>{result.stats.rSquared.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}</dd>
+                    </div>
+                  </dl>
 
-                  <ResponsiveContainer width="100%" height={320}>
-                    <ComposedChart data={chartData} margin={{ top: 8, right: 8, left: 8, bottom: 8 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" vertical={false} />
-                      <XAxis
-                        dataKey="date"
-                        tickFormatter={formatDateLabel}
-                        tick={{ fontSize: 11, fill: "#97a3b6" }}
-                        axisLine={{ stroke: "rgba(148,163,184,0.18)" }}
-                        tickLine={false}
-                        minTickGap={24}
-                      />
-                      <YAxis
-                        tick={{ fontSize: 11, fill: "#97a3b6" }}
-                        axisLine={false}
-                        tickLine={false}
-                        tickFormatter={(value) => formatCurrency(Number(value))}
-                        width={80}
-                        domain={["auto", "auto"]}
-                      />
-                      <Tooltip content={<CustomTooltip />} />
+                  <ForecastChart forecast={result} />
 
-                      <Area dataKey="lowerBound" stackId="band" stroke="none" fill="transparent" />
-                      <Area dataKey="bandWidth" stackId="band" stroke="none" fill="#d4af37" fillOpacity={0.15} />
-
-                      <Line dataKey="price" stroke="#5fd4e0" strokeWidth={2} dot={false} name="Histórico" />
-                      <Line
-                        dataKey="predictedPrice"
-                        stroke="#d4af37"
-                        strokeWidth={2}
-                        strokeDasharray="6 4"
-                        dot={false}
-                        name="Previsto"
-                      />
-                    </ComposedChart>
-                  </ResponsiveContainer>
-
-                  <div className={forecastStyles.methodNote}>
-                    Método: {result.method}. A área dourada representa o intervalo de confiança da projeção —
-                    quanto mais distante no tempo, maior a incerteza. Esta previsão é ilustrativa e não constitui
-                    recomendação de investimento.
-                  </div>
-                </>
+                  <p className={cx(pageStyles.note, styles.note)}>
+                    <Info size={14} aria-hidden="true" />
+                    <span>
+                      {result.method}. Fonte dos preços: Yahoo Finance. A faixa dourada mostra onde o preço deve ficar
+                      com ~95% de confiança <em>se</em> a tendência recente continuar
+                      {result.stats.rSquared < 0.3 ? " — com R² baixo, a reta explica pouco do movimento e a projeção é pouco confiável" : ""}.
+                      Projeção estatística ilustrativa, não é recomendação de investimento.
+                    </span>
+                  </p>
+                </div>
               )}
-            </div>
-          </>
-        )}
-      </Reveal>
+            </Card>
+          </Reveal>
+        </>
+      )}
     </div>
   );
 }

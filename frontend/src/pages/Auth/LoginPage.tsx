@@ -1,68 +1,65 @@
 // frontend/src/pages/Auth/LoginPage.tsx
+//
+// Correções: a mensagem real do servidor (ex.: "E-mail ou senha incorretos",
+// "Muitas tentativas") agora aparece — antes o código checava uma classe de
+// erro que o serviço nunca lançava e sempre mostrava um texto genérico.
 
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Eye, EyeOff, Lock, Mail, LogIn } from "lucide-react";
+import { Link } from "react-router-dom";
+import { LogIn, Mail } from "lucide-react";
 import { AuthLayout } from "./AuthLayout";
+import { IconInput, PasswordInput } from "./AuthInputs";
 import formStyles from "./AuthForm.module.css";
 import { loginSchema } from "./authSchemas";
 import type { LoginFormValues } from "./authSchemas";
 import { useAuth } from "../../context/AuthContext";
-import { AuthError } from "../../types/auth";
+import { Button, Field, InlineAlert } from "../../components/ui";
+import { ApiError, getErrorMessage } from "../../lib/http";
 
 export function LoginPage() {
-  const { login } = useAuth();
-  const navigate = useNavigate();
-  const location = useLocation();
-  const [showPassword, setShowPassword] = useState(false);
+  const { login, sessionNotice, clearSessionNotice } = useAuth();
   const [formError, setFormError] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
-
-  useEffect(() => {
-    const state = location.state as { successMessage?: string } | null;
-    if (state?.successMessage) {
-      setSuccessMessage(state.successMessage);
-      window.history.replaceState({}, document.title);
-    }
-    // Verifica se já está autenticado e redireciona
-    const token = localStorage.getItem('atlascapital:token');
-    const session = localStorage.getItem('atlascapital:session');
-    console.log('[LoginPage] Token:', token, 'Sessão:', session);
-  }, [location]);
 
   const {
     register,
     handleSubmit,
+    setFocus,
     formState: { errors, isSubmitting },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
     defaultValues: { email: "", password: "" },
+    mode: "onTouched",
   });
+
+  useEffect(() => {
+    setFocus("email");
+  }, [setFocus]);
 
   async function onValid(values: LoginFormValues) {
     setFormError(null);
-    setSuccessMessage(null);
-    console.log('[LoginPage] Tentando login com:', values.email);
+    clearSessionNotice();
     try {
       await login(values);
-      console.log('[LoginPage] Login bem-sucedido, redirecionando para /');
-      const from = (location.state as { from?: string } | null)?.from ?? "/";
-      navigate(from, { replace: true });
+      // O PublicOnlyRoute redireciona para a página de origem.
     } catch (error) {
-      console.error('[LoginPage] Erro no login:', error);
-      setFormError(error instanceof AuthError ? error.message : "Não foi possível entrar. Tente novamente.");
+      setFormError(
+        error instanceof ApiError && error.isNetworkError
+          ? error.message
+          : getErrorMessage(error, "Não foi possível entrar. Tente novamente."),
+      );
+      if (error instanceof ApiError && error.status === 401) setFocus("password");
     }
   }
 
   return (
     <AuthLayout
       title="Acesse sua conta"
-      subtitle="Entre para gerenciar sua carteira de investimentos com segurança."
+      subtitle="Entre para acompanhar sua carteira de investimentos."
       footer={
         <span>
-          Ainda não tem uma conta?{" "}
+          Ainda não tem conta?{" "}
           <Link className={formStyles.link} to="/register">
             Cadastre-se
           </Link>
@@ -70,61 +67,20 @@ export function LoginPage() {
       }
     >
       <form className={formStyles.form} onSubmit={handleSubmit(onValid)} noValidate>
-        {successMessage && <div className={formStyles.successMessage}>{successMessage}</div>}
-        {formError && <div className={formStyles.formError}>{formError}</div>}
+        {sessionNotice && !formError && <InlineAlert tone="info">{sessionNotice}</InlineAlert>}
+        {formError && <InlineAlert>{formError}</InlineAlert>}
 
-        <div className={formStyles.field}>
-          <label className={formStyles.label} htmlFor="email">
-            E-mail
-          </label>
-          <div className={formStyles.inputWrapper}>
-            <span className={formStyles.inputIcon}>
-              <Mail size={18} />
-            </span>
-            <input
-              id="email"
-              type="email"
-              autoComplete="email"
-              className={`${formStyles.input} ${errors.email ? formStyles.inputError : ""}`}
-              placeholder="voce@email.com"
-              {...register("email")}
-            />
-          </div>
-          {errors.email && <span className={formStyles.errorMessage}>{errors.email.message}</span>}
-        </div>
+        <Field label="E-mail" error={errors.email?.message}>
+          <IconInput icon={<Mail size={17} />} type="email" autoComplete="email" inputMode="email" placeholder="voce@email.com" {...register("email")} />
+        </Field>
 
-        <div className={formStyles.field}>
-          <label className={formStyles.label} htmlFor="password">
-            Senha
-          </label>
-          <div className={formStyles.inputWrapper}>
-            <span className={formStyles.inputIcon}>
-              <Lock size={18} />
-            </span>
-            <input
-              id="password"
-              type={showPassword ? "text" : "password"}
-              autoComplete="current-password"
-              className={`${formStyles.input} ${errors.password ? formStyles.inputError : ""}`}
-              placeholder="Sua senha"
-              {...register("password")}
-            />
-            <button
-              type="button"
-              className={formStyles.toggleVisibility}
-              onClick={() => setShowPassword((show) => !show)}
-              aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
-            >
-              {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-            </button>
-          </div>
-          {errors.password && <span className={formStyles.errorMessage}>{errors.password.message}</span>}
-        </div>
+        <Field label="Senha" error={errors.password?.message}>
+          <PasswordInput autoComplete="current-password" placeholder="Sua senha" {...register("password")} />
+        </Field>
 
-        <button type="submit" className={formStyles.submitButton} disabled={isSubmitting}>
-          <LogIn size={18} />
-          {isSubmitting ? "Entrando..." : "Entrar"}
-        </button>
+        <Button type="submit" variant="primary" size="lg" fullWidth icon={<LogIn size={18} />} isLoading={isSubmitting} loadingText="Entrando..." className={formStyles.submit}>
+          Entrar
+        </Button>
       </form>
     </AuthLayout>
   );

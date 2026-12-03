@@ -1,37 +1,56 @@
-// Três botões simples: cada um chama uma função do "reportService"
-// para gerar e baixar o relatório no formato escolhido.
-// A lógica de geração dos arquivos não foi alterada — só o visual.
+// frontend/src/components/ExportButtons/ExportButtons.tsx
+// Exportação em PDF, Excel e CSV, com estado de carregamento por formato
+// (as bibliotecas são baixadas sob demanda) e aviso de erro.
 
-import { FileText, FileSpreadsheet, FileDown } from "lucide-react";
-import styles from "./ExportButtons.module.css";
-import { downloadCsvReport, downloadExcelReport, downloadPdfReport } from "../../services/reportService";
+import { useState } from "react";
+import { FileDown, FileSpreadsheet, FileText } from "lucide-react";
+import { downloadReport } from "../../services/reportService";
+import type { ReportFormat } from "../../services/reportService";
+import { getErrorMessage } from "../../lib/http";
+import { pushToast } from "../Toast/toastStore";
+import { Button } from "../ui";
 import type { StockWithMetrics } from "../../types/stock";
+import styles from "./ExportButtons.module.css";
 
-interface ExportButtonsProps {
-  stocks: StockWithMetrics[];
-}
+const FORMATS: { format: ReportFormat; label: string; icon: typeof FileText; variant: "primary" | "secondary" }[] = [
+  { format: "pdf", label: "PDF", icon: FileText, variant: "primary" },
+  { format: "xlsx", label: "Excel", icon: FileSpreadsheet, variant: "secondary" },
+  { format: "csv", label: "CSV", icon: FileDown, variant: "secondary" },
+];
 
-export function ExportButtons({ stocks }: ExportButtonsProps) {
-  const isDisabled = stocks.length === 0;
+export function ExportButtons({ stocks }: { stocks: StockWithMetrics[] }) {
+  const [busy, setBusy] = useState<ReportFormat | null>(null);
+  const isEmpty = stocks.length === 0;
+
+  async function handleExport(format: ReportFormat, label: string) {
+    setBusy(format);
+    try {
+      await downloadReport(format, stocks);
+      pushToast(`Relatório ${label} gerado.`, "success");
+    } catch (error) {
+      pushToast(getErrorMessage(error, `Não foi possível gerar o ${label}.`), "error");
+    } finally {
+      setBusy(null);
+    }
+  }
 
   return (
     <div className={styles.wrapper}>
-      <button
-        className={`${styles.button} ${styles.primary}`}
-        disabled={isDisabled}
-        onClick={() => downloadPdfReport(stocks)}
-      >
-        <FileText size={16} />
-        Baixar PDF
-      </button>
-      <button className={styles.button} disabled={isDisabled} onClick={() => downloadExcelReport(stocks)}>
-        <FileSpreadsheet size={16} />
-        Baixar Excel
-      </button>
-      <button className={styles.button} disabled={isDisabled} onClick={() => downloadCsvReport(stocks)}>
-        <FileDown size={16} />
-        Baixar CSV
-      </button>
+      {FORMATS.map(({ format, label, icon: Icon, variant }) => (
+        <Button
+          key={format}
+          variant={variant}
+          icon={<Icon size={16} />}
+          disabled={isEmpty || (busy !== null && busy !== format)}
+          isLoading={busy === format}
+          loadingText="Gerando..."
+          onClick={() => handleExport(format, label)}
+          title={isEmpty ? "Cadastre ações para exportar" : `Baixar relatório em ${label}`}
+        >
+          Baixar {label}
+        </Button>
+      ))}
+      {isEmpty && <p className={styles.hint}>Cadastre ações para liberar a exportação.</p>}
     </div>
   );
 }

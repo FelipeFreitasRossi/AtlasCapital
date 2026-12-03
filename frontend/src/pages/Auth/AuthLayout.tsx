@@ -1,7 +1,10 @@
 // frontend/src/pages/Auth/AuthLayout.tsx
 
 import type { ReactNode } from "react";
-import { LineChart, ShieldCheck, TrendingUp, FileText, Bell } from "lucide-react";
+import { Bell, FileText, LineChart, ShieldCheck, TrendingUp } from "lucide-react";
+import { Link } from "react-router-dom";
+import { BrandLogo } from "../../components/Brand/BrandLogo";
+import { useDocumentTitle } from "../../hooks/useDocumentTitle";
 import styles from "./AuthLayout.module.css";
 
 interface AuthLayoutProps {
@@ -12,64 +15,47 @@ interface AuthLayoutProps {
 }
 
 const HIGHLIGHTS = [
-  { icon: LineChart, text: "Acompanhe o desempenho da sua carteira em tempo real" },
-  { icon: TrendingUp, text: "Gráficos interativos com cores por rentabilidade" },
-  { icon: FileText, text: "Relatórios exportáveis em PDF, Excel e CSV" },
-  { icon: Bell, text: "Alertas personalizados sobre seus investimentos" },
-  { icon: ShieldCheck, text: "Seus dados organizados com segurança" },
+  { icon: LineChart, text: "Cotações reais e resultado de cada posição" },
+  { icon: TrendingUp, text: "Gráficos de desempenho, alocação e projeções" },
+  { icon: Bell, text: "Alertas personalizados sobre seus ativos" },
+  { icon: FileText, text: "Relatórios em PDF, Excel e CSV" },
+  { icon: ShieldCheck, text: "Senhas protegidas com bcrypt e sessão segura" },
 ];
 
 export function AuthLayout({ title, subtitle, children, footer }: AuthLayoutProps) {
+  useDocumentTitle(title);
   return (
     <div className={styles.screen}>
-      <div className={styles.panelBrand}>
-        <div className={styles.brand}>
-          <div className={styles.logo}>
-            <img
-              src="https://i.postimg.cc/yWq9jFRD/Atlas-Capital.jpg"
-              alt="AtlasCapital"
-              className={styles.logoImage}
-            />
-          </div>
-          <span className={styles.brandName}>AtlasCapital</span>
-        </div>
-        <h1 className={styles.brandTitle}>Sua carteira de investimentos, sob controle.</h1>
+      <aside className={styles.panelBrand}>
+        <BrandLogo size={42} />
+        <p className={styles.brandTitle}>Sua carteira de investimentos, sob controle.</p>
         <ul className={styles.highlights}>
-          {HIGHLIGHTS.map(({ icon: Icon, text }) => (
-            <li className={styles.highlightItem} key={text}>
-              <span className={styles.highlightIcon}>
-                <Icon size={18} />
+          {HIGHLIGHTS.map(({ icon: Icon, text }, index) => (
+            <li className={styles.highlightItem} key={text} style={{ animationDelay: `${120 + index * 70}ms` }}>
+              <span className={styles.highlightIcon} aria-hidden="true">
+                <Icon size={17} />
               </span>
               {text}
             </li>
           ))}
         </ul>
-        <div className={styles.brandFooter}>
-          <span>Versão 1.0.0</span>
-        </div>
-      </div>
+        <nav className={styles.brandFooter} aria-label="Informações">
+          <Link to="/sobre">Sobre</Link>
+          <Link to="/documentacao">Documentação</Link>
+        </nav>
+      </aside>
 
-      <div className={styles.panelForm}>
+      <main className={styles.panelForm}>
         <div className={styles.formCard}>
           <div className={styles.mobileBrand}>
-            <div className={styles.logo}>
-              <img
-                src="https://i.postimg.cc/yWq9jFRD/Atlas-Capital.jpg"
-                alt="AtlasCapital"
-                className={styles.logoImage}
-              />
-            </div>
-            <span className={styles.brandName}>AtlasCapital</span>
+            <BrandLogo size={36} />
           </div>
-
-          <h2 className={styles.title}>{title}</h2>
+          <h1 className={styles.title}>{title}</h1>
           <p className={styles.subtitle}>{subtitle}</p>
-
           {children}
-
           <div className={styles.footer}>{footer}</div>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

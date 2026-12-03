@@ -1,198 +1,193 @@
-// Este arquivo cuida de GERAR os relatórios que o usuário baixa
-// (PDF, Excel e CSV). Por enquanto, tudo é feito aqui mesmo, no
-// navegador, usando os dados que já estão na tela (em memória).
+// frontend/src/services/reportService.ts
 //
-// No futuro, quando a API em Python estiver pronta, essas mesmas
-// funções podem ser trocadas para simplesmente baixar o arquivo
-// pronto que o backend devolver (veja os comentários "Versão real"
-// em cada função).
+// Relatórios gerados no navegador a partir dos dados reais da carteira.
+// As bibliotecas de PDF/Excel (~700 KB) só são baixadas quando o usuário
+// clica em exportar (import dinâmico), em vez de no carregamento inicial.
 
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
-import * as XLSX from "xlsx";
-// PYTHON_API_URL fica em "./apiConfig" e é usado nos comentários abaixo
-// como referência de onde os endpoints reais vão entrar no futuro.
+import { buildCsv } from "../lib/csv";
+import { computeTotals } from "../lib/portfolio";
+import { formatCurrency, formatDateTime, formatIsoDay, formatNumber, formatPercent, todayIso } from "../lib/format";
 import type { StockWithMetrics } from "../types/stock";
 
-// Formata um número como dinheiro em reais, ex: 1234.5 -> "R$ 1.234,50"
-function formatCurrency(value: number): string {
-  return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+export type ReportFormat = "pdf" | "xlsx" | "csv";
+
+const NAVY: [number, number, number] = [13, 24, 38];
+const GOLD: [number, number, number] = [212, 175, 55];
+const GREEN: [number, number, number] = [22, 132, 62];
+const RED: [number, number, number] = [180, 35, 24];
+
+function fileName(extension: string): string {
+  return `atlascapital-carteira-${todayIso()}.${extension}`;
 }
 
-// Formata a data "AAAA-MM-DD" para "DD/MM/AAAA", mais familiar no Brasil.
-function formatDate(value: string): string {
-  const [year, month, day] = value.split("-");
-  return `${day}/${month}/${year}`;
+function sortedForReport(stocks: StockWithMetrics[]): StockWithMetrics[] {
+  return [...stocks].sort((a, b) => a.ticker.localeCompare(b.ticker) || a.purchaseDate.localeCompare(b.purchaseDate));
+}
+
+function triggerDownload(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.rel = "noopener";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  // Revoga depois do clique ser processado (revogar imediatamente cancela o download em alguns navegadores).
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 // ------------------------------------------------------------------
 // PDF
 // ------------------------------------------------------------------
-export function downloadPdfReport(stocks: StockWithMetrics[]): void {
-  const doc = new jsPDF();
+async function downloadPdf(stocks: StockWithMetrics[]): Promise<void> {
+  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
+  const rows = sortedForReport(stocks);
+  const totals = computeTotals(rows);
+  const doc = new jsPDF({ orientation: "landscape" });
+  const pageWidth = doc.internal.pageSize.getWidth();
 
-  // Título do relatório
-  doc.setFontSize(18);
-  doc.setTextColor(15, 33, 61); // azul marinho
-  doc.text("AtlasCapital - Relatório de Carteira", 14, 20);
-
+  doc.setFillColor(...NAVY);
+  doc.rect(0, 0, pageWidth, 26, "F");
+  doc.setTextColor(...GOLD);
+  doc.setFontSize(17);
+  doc.text("AtlasCapital", 14, 16);
+  doc.setTextColor(238, 242, 247);
   doc.setFontSize(10);
-  doc.setTextColor(100);
-  const today = new Date().toLocaleDateString("pt-BR");
-  doc.text(`Gerado em ${today}`, 14, 27);
+  doc.text("Relatório da carteira", 52, 16);
+  doc.text(`Gerado em ${formatDateTime(new Date().toISOString())}`, pageWidth - 14, 16, { align: "right" });
 
-  // Tabela com os dados de cada ação
+  // Resumo
+  doc.setTextColor(40);
+  doc.setFontSize(10);
+  const summary: [string, string][] = [
+    ["Valor investido", formatCurrency(totals.investedValue)],
+    ["Patrimônio atual", formatCurrency(totals.currentValue)],
+    ["Resultado", `${formatCurrency(totals.profitLoss)} (${formatPercent(totals.profitLossPercent)})`],
+    ["Lançamentos", String(rows.length)],
+  ];
+  summary.forEach(([label, value], index) => {
+    const x = 14 + index * ((pageWidth - 28) / 4);
+    doc.setTextColor(110);
+    doc.text(label, x, 36);
+    doc.setTextColor(20);
+    doc.setFontSize(12);
+    doc.text(value, x, 43);
+    doc.setFontSize(10);
+  });
+
   autoTable(doc, {
-    startY: 34,
-    head: [
-      [
-        "Ticker",
-        "Empresa",
-        "Qtd.",
-        "Preço Compra",
-        "Preço Atual",
-        "Resultado (R$)",
-        "Resultado (%)",
-      ],
-    ],
-    body: stocks.map((stock) => [
-      stock.ticker,
-      stock.name,
-      stock.quantity.toString(),
-      formatCurrency(stock.buyPrice),
-      formatCurrency(stock.currentPrice),
-      formatCurrency(stock.profitLoss),
-      `${stock.profitLossPercent.toFixed(2)}%`,
+    startY: 50,
+    head: [["Ticker", "Empresa", "Data da compra", "Qtd.", "Preço médio", "Preço atual", "Investido", "Valor atual", "Resultado", "%"]],
+    body: rows.map((s) => [
+      s.ticker,
+      s.name,
+      formatIsoDay(s.purchaseDate),
+      formatNumber(s.quantity),
+      formatCurrency(s.buyPrice),
+      formatCurrency(s.currentPrice),
+      formatCurrency(s.investedValue),
+      formatCurrency(s.currentValue),
+      formatCurrency(s.profitLoss),
+      formatPercent(s.profitLossPercent),
     ]),
-    headStyles: { fillColor: [15, 33, 61] }, // azul marinho
-    didParseCell: (data) => {
-      // Pinta a coluna de resultado de verde ou vermelho
-      if (data.section === "body" && (data.column.index === 5 || data.column.index === 6)) {
-        const stock = stocks[data.row.index];
-        data.cell.styles.textColor = stock.profitLoss >= 0 ? [22, 132, 62] : [180, 35, 24];
+    foot: [["Total", "", "", "", "", "", formatCurrency(totals.investedValue), formatCurrency(totals.currentValue), formatCurrency(totals.profitLoss), formatPercent(totals.profitLossPercent)]],
+    styles: { fontSize: 8.5, cellPadding: 2.2 },
+    headStyles: { fillColor: NAVY, textColor: [232, 200, 116] },
+    footStyles: { fillColor: [240, 242, 246], textColor: 20, fontStyle: "bold" },
+    columnStyles: { 3: { halign: "right" }, 4: { halign: "right" }, 5: { halign: "right" }, 6: { halign: "right" }, 7: { halign: "right" }, 8: { halign: "right" }, 9: { halign: "right" } },
+    didParseCell: (data: { section: string; column: { index: number }; row: { index: number }; cell: { styles: { textColor: unknown } } }) => {
+      if (data.section === "body" && (data.column.index === 8 || data.column.index === 9)) {
+        data.cell.styles.textColor = rows[data.row.index].profitLoss >= 0 ? GREEN : RED;
       }
     },
   });
 
-  // Resumo final, logo abaixo da tabela
-  const totalInvested = stocks.reduce((sum, s) => sum + s.investedValue, 0);
-  const totalCurrent = stocks.reduce((sum, s) => sum + s.currentValue, 0);
-  const totalProfit = totalCurrent - totalInvested;
+  const pageCount = doc.getNumberOfPages();
+  for (let page = 1; page <= pageCount; page += 1) {
+    doc.setPage(page);
+    doc.setFontSize(8);
+    doc.setTextColor(130);
+    doc.text(
+      "Valores baseados nas últimas cotações disponíveis. Este relatório não constitui recomendação de investimento.",
+      14,
+      doc.internal.pageSize.getHeight() - 8,
+    );
+    doc.text(`Página ${page} de ${pageCount}`, pageWidth - 14, doc.internal.pageSize.getHeight() - 8, { align: "right" });
+  }
 
-  // "lastAutoTable" é preenchido automaticamente pelo plugin autoTable
-  const finalY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 10;
-
-  doc.setFontSize(11);
-  doc.setTextColor(15, 33, 61);
-  doc.text(`Patrimônio total: ${formatCurrency(totalCurrent)}`, 14, finalY);
-  doc.setTextColor(totalProfit >= 0 ? 22 : 180, totalProfit >= 0 ? 132 : 35, totalProfit >= 0 ? 62 : 24);
-  doc.text(`Resultado consolidado: ${formatCurrency(totalProfit)}`, 14, finalY + 7);
-
-  doc.save("atlascapital-relatorio.pdf");
-
-  // Versão real (API Python pronta), troca a função inteira por:
-  //
-  // const response = await fetch(`${PYTHON_API_URL}/reports/pdf`);
-  // const blob = await response.blob();
-  // const url = window.URL.createObjectURL(blob);
-  // const link = document.createElement("a");
-  // link.href = url;
-  // link.download = "atlascapital-relatorio.pdf";
-  // link.click();
-  // window.URL.revokeObjectURL(url);
+  doc.save(fileName("pdf"));
 }
 
 // ------------------------------------------------------------------
-// EXCEL (.xlsx)
+// Excel (.xlsx) — números como números (somáveis no Excel), com formato
 // ------------------------------------------------------------------
-export function downloadExcelReport(stocks: StockWithMetrics[]): void {
-  const rows = stocks.map((stock) => ({
-    Ticker: stock.ticker,
-    Empresa: stock.name,
-    Quantidade: stock.quantity,
-    "Preço de Compra": stock.buyPrice,
-    "Preço Atual": stock.currentPrice,
-    "Data da Compra": formatDate(stock.purchaseDate),
-    "Valor Investido": Number(stock.investedValue.toFixed(2)),
-    "Valor Atual": Number(stock.currentValue.toFixed(2)),
-    "Resultado (R$)": Number(stock.profitLoss.toFixed(2)),
-    "Resultado (%)": Number(stock.profitLossPercent.toFixed(2)),
-  }));
+async function downloadExcel(stocks: StockWithMetrics[]): Promise<void> {
+  const XLSX = await import("xlsx");
+  const rows = sortedForReport(stocks);
+  const totals = computeTotals(rows);
 
-  const worksheet = XLSX.utils.json_to_sheet(rows);
+  const header = ["Ticker", "Empresa", "Data da compra", "Quantidade", "Preço de compra", "Preço atual", "Valor investido", "Valor atual", "Resultado (R$)", "Resultado (%)"];
+  const data = rows.map((s) => [
+    s.ticker,
+    s.name,
+    formatIsoDay(s.purchaseDate),
+    s.quantity,
+    s.buyPrice,
+    s.currentPrice,
+    s.investedValue,
+    s.currentValue,
+    s.profitLoss,
+    s.profitLossPercent / 100,
+  ]);
+  const totalRow = ["Total", "", "", "", "", "", totals.investedValue, totals.currentValue, totals.profitLoss, totals.profitLossPercent / 100];
+
+  const sheet = XLSX.utils.aoa_to_sheet([header, ...data, [], totalRow]);
+  const money = '"R$" #,##0.00;[Red]-"R$" #,##0.00';
+  const lastRow = data.length + 2; // inclui linha em branco + total
+  for (let r = 1; r <= lastRow; r += 1) {
+    for (const c of [4, 5, 6, 7, 8]) {
+      const cell = sheet[XLSX.utils.encode_cell({ r, c })];
+      if (cell && typeof cell.v === "number") cell.z = money;
+    }
+    const pct = sheet[XLSX.utils.encode_cell({ r, c: 9 })];
+    if (pct && typeof pct.v === "number") pct.z = "0.00%";
+  }
+  sheet["!cols"] = [10, 28, 14, 12, 16, 14, 16, 16, 16, 14].map((wch) => ({ wch }));
+
   const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, "Carteira");
-
-  // Deixa as colunas com uma largura mais confortável de leitura
-  worksheet["!cols"] = [
-    { wch: 10 }, // Ticker
-    { wch: 22 }, // Empresa
-    { wch: 12 }, // Quantidade
-    { wch: 15 }, // Preço de Compra
-    { wch: 15 }, // Preço Atual
-    { wch: 15 }, // Data da Compra
-    { wch: 16 }, // Valor Investido
-    { wch: 16 }, // Valor Atual
-    { wch: 15 }, // Resultado R$
-    { wch: 15 }, // Resultado %
-  ];
-
-  XLSX.writeFile(workbook, "atlascapital-relatorio.xlsx");
-
-  // Versão real (API Python pronta):
-  //
-  // const response = await fetch(`${PYTHON_API_URL}/reports/excel`);
-  // const blob = await response.blob();
-  // ...mesmo padrão de download usado no PDF acima.
+  XLSX.utils.book_append_sheet(workbook, sheet, "Carteira");
+  XLSX.writeFile(workbook, fileName("xlsx"));
 }
 
 // ------------------------------------------------------------------
-// CSV
+// CSV (";" como separador e vírgula decimal — padrão do Excel pt-BR)
 // ------------------------------------------------------------------
-export function downloadCsvReport(stocks: StockWithMetrics[]): void {
-  const header = [
-    "Ticker",
-    "Empresa",
-    "Quantidade",
-    "Preco de Compra",
-    "Preco Atual",
-    "Data da Compra",
-    "Valor Investido",
-    "Valor Atual",
-    "Resultado (R$)",
-    "Resultado (%)",
-  ];
-
-  const lines = stocks.map((stock) =>
-    [
-      stock.ticker,
-      stock.name,
-      stock.quantity,
-      stock.buyPrice.toFixed(2),
-      stock.currentPrice.toFixed(2),
-      formatDate(stock.purchaseDate),
-      stock.investedValue.toFixed(2),
-      stock.currentValue.toFixed(2),
-      stock.profitLoss.toFixed(2),
-      stock.profitLossPercent.toFixed(2),
-    ].join(";"),
+function downloadCsv(stocks: StockWithMetrics[]): void {
+  const rows = sortedForReport(stocks);
+  const round = (value: number) => Math.round(value * 100) / 100;
+  const csv = buildCsv(
+    ["Ticker", "Empresa", "Data da compra", "Quantidade", "Preço de compra", "Preço atual", "Valor investido", "Valor atual", "Resultado (R$)", "Resultado (%)"],
+    rows.map((s) => [
+      s.ticker,
+      s.name,
+      formatIsoDay(s.purchaseDate),
+      s.quantity,
+      round(s.buyPrice),
+      round(s.currentPrice),
+      round(s.investedValue),
+      round(s.currentValue),
+      round(s.profitLoss),
+      round(s.profitLossPercent),
+    ]),
   );
+  // BOM para o Excel reconhecer UTF-8 (acentos)
+  triggerDownload(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }), fileName("csv"));
+}
 
-  // O ";" separa as colunas (funciona melhor com Excel em pt-BR)
-  const csvContent = [header.join(";"), ...lines].join("\n");
-
-  // Adiciona o "BOM" (\uFEFF) para o Excel abrir acentos corretamente
-  const blob = new Blob(["\uFEFF" + csvContent], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "atlascapital-relatorio.csv";
-  link.click();
-  URL.revokeObjectURL(url);
-
-  // Versão real (API Python pronta):
-  //
-  // const response = await fetch(`${PYTHON_API_URL}/reports/csv`);
-  // const text = await response.text();
-  // ...gera o Blob com o "text" recebido, em vez do csvContent montado aqui.
+export async function downloadReport(format: ReportFormat, stocks: StockWithMetrics[]): Promise<void> {
+  if (stocks.length === 0) throw new Error("Cadastre ao menos uma ação para exportar.");
+  if (format === "pdf") return downloadPdf(stocks);
+  if (format === "xlsx") return downloadExcel(stocks);
+  return downloadCsv(stocks);
 }

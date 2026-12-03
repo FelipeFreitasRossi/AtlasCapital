@@ -1,89 +1,64 @@
 // frontend/src/components/SplashScreen/SplashScreen.tsx
+// Abertura da marca, uma vez por sessão do navegador. Agora em CSS puro
+// (sem GSAP), mais curta e pulada para quem prefere menos movimento.
 
 import { useEffect, useRef, useState } from "react";
-import { gsap } from "gsap";
+import { BrandLogo } from "../Brand/BrandLogo";
+import { prefersReducedMotion } from "../../hooks/useReducedMotion";
 import styles from "./SplashScreen.module.css";
 
 interface SplashScreenProps {
-  isDataLoaded: boolean;
+  isReady: boolean;
   onFinished: () => void;
 }
 
-const MIN_DISPLAY_MS = 1500;
+const MIN_DISPLAY_MS = 1100;
+const MAX_DISPLAY_MS = 4000;
+const EXIT_MS = 380;
 
-export function SplashScreen({ isDataLoaded, onFinished }: SplashScreenProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const logoRef = useRef<HTMLDivElement>(null);
-  const progressRef = useRef<HTMLDivElement>(null);
-  const [minTimeElapsed, setMinTimeElapsed] = useState(false);
-  const hasFinishedRef = useRef(false);
+export function SplashScreen({ isReady, onFinished }: SplashScreenProps) {
+  const [minElapsed, setMinElapsed] = useState(false);
+  const [isLeaving, setIsLeaving] = useState(false);
+  const finishedRef = useRef(false);
+  const onFinishedRef = useRef(onFinished);
+  onFinishedRef.current = onFinished;
 
-  // Animação do logo (com cleanup corrigida)
+  function finish() {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    setIsLeaving(true);
+    window.setTimeout(() => onFinishedRef.current(), EXIT_MS);
+  }
+
   useEffect(() => {
-    if (!logoRef.current) return;
-    const tl = gsap.timeline();
-    tl.fromTo(
-      logoRef.current,
-      { opacity: 0, scale: 0.5 },
-      { opacity: 1, scale: 1, duration: 0.6, ease: "back.out(1.7)" }
-    );
+    if (prefersReducedMotion()) {
+      finishedRef.current = true;
+      onFinishedRef.current();
+      return;
+    }
+    const minTimer = window.setTimeout(() => setMinElapsed(true), MIN_DISPLAY_MS);
+    // Nunca prende o usuário: segue para o app mesmo se algo demorar.
+    const maxTimer = window.setTimeout(finish, MAX_DISPLAY_MS);
     return () => {
-      tl.kill(); // ✅ agora retorna void
+      window.clearTimeout(minTimer);
+      window.clearTimeout(maxTimer);
     };
   }, []);
 
-  // Barra de progresso + tempo mínimo
   useEffect(() => {
-    if (!progressRef.current) return;
-    gsap.to(progressRef.current, {
-      width: "100%",
-      duration: MIN_DISPLAY_MS / 1000,
-      ease: "power1.inOut",
-      onComplete: () => setMinTimeElapsed(true),
-    });
-    const timer = setTimeout(() => setMinTimeElapsed(true), MIN_DISPLAY_MS + 200);
-    return () => clearTimeout(timer);
-  }, []);
-
-  // Quando os dados carregarem E o tempo mínimo tiver passado, finaliza
-  useEffect(() => {
-    if (minTimeElapsed && isDataLoaded && !hasFinishedRef.current) {
-      hasFinishedRef.current = true;
-      setTimeout(() => {
-        gsap.to(containerRef.current, {
-          opacity: 0,
-          duration: 0.4,
-          onComplete: onFinished,
-        });
-      }, 300);
-    }
-  }, [minTimeElapsed, isDataLoaded, onFinished]);
-
-  // Fallback de segurança: se depois de 5 segundos ainda não tiver finalizado, força
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      if (!hasFinishedRef.current) {
-        console.warn("[SplashScreen] Fallback: forçando finalização após 5s");
-        hasFinishedRef.current = true;
-        onFinished();
-      }
-    }, 5000);
-    return () => clearTimeout(timer);
-  }, [onFinished]);
+    if (minElapsed && isReady) finish();
+  }, [minElapsed, isReady]);
 
   return (
-    <div className={styles.splash} ref={containerRef}>
+    <div className={`${styles.splash} ${isLeaving ? styles.leaving : ""}`} role="status" aria-label="Carregando AtlasCapital">
       <div className={styles.content}>
-        <div className={styles.logoRing} ref={logoRef}>
-          <img
-            src="https://i.postimg.cc/yWq9jFRD/Atlas-Capital.jpg"
-            alt="AtlasCapital"
-            className={styles.logoImage}
-          />
+        <div className={styles.logo}>
+          <BrandLogo size={72} showName={false} />
         </div>
         <div className={styles.brandName}>AtlasCapital</div>
+        <div className={styles.tagline}>Gestão inteligente da sua carteira</div>
         <div className={styles.progressTrack}>
-          <div className={styles.progressFill} ref={progressRef} />
+          <div className={styles.progressFill} />
         </div>
       </div>
     </div>

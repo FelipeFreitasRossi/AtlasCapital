@@ -1,117 +1,134 @@
 // frontend/src/components/Layout/Sidebar.tsx
+// Navegação lateral: coluna fixa no desktop, gaveta no celular/tablet.
 
-import {
-  LayoutDashboard,
-  Wallet,
-  FileBarChart,
-  TrendingUp,
-  Wand2,
-  BellRing,
-  X,
-  Plus,
-  LogOut,
-  Info,
-  BookOpen,
-} from "lucide-react";
-import { NavLink, useNavigate } from "react-router-dom";
+import { useEffect, useRef } from "react";
+import { LogIn, LogOut, Plus, UserPlus, X } from "lucide-react";
+import { Link, NavLink, useNavigate } from "react-router-dom";
 import styles from "./Sidebar.module.css";
+import { NAV_GROUPS } from "./navigation";
+import { BrandLogo } from "../Brand/BrandLogo";
+import { Button } from "../ui";
 import { useAuth } from "../../context/AuthContext";
+import { useBodyScrollLock } from "../../hooks/useBodyScrollLock";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 
 interface SidebarProps {
   isOpen: boolean;
   onClose: () => void;
-  onAddStock: () => void;
-  showAddButton?: boolean;
-  showUser?: boolean;
+  onAddStock?: () => void;
 }
 
-const NAV_ITEMS = [
-  { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
-  { to: "/carteira", label: "Minha Carteira", icon: Wallet, end: false },
-  { to: "/previsao", label: "Previsão", icon: TrendingUp, end: false },
-  { to: "/simulacao", label: "Simulação", icon: Wand2, end: false },
-  { to: "/alertas", label: "Alertas", icon: BellRing, end: false },
-  { to: "/relatorios", label: "Relatórios", icon: FileBarChart, end: false },
-  { to: "/sobre", label: "Sobre", icon: Info, end: false },
-  { to: "/documentacao", label: "Documentação", icon: BookOpen, end: false },
-];
-
-export function Sidebar({
-  isOpen,
-  onClose,
-  onAddStock,
-  showAddButton = true,
-  showUser = true,
-}: SidebarProps) {
-  const { user, logout } = useAuth();
+export function Sidebar({ isOpen, onClose, onAddStock }: SidebarProps) {
+  const { user, isAuthenticated, logout } = useAuth();
   const navigate = useNavigate();
+  const isDesktop = useMediaQuery("(min-width: 1024px)");
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const isDrawerOpen = isOpen && !isDesktop;
+
+  useBodyScrollLock(isDrawerOpen);
+
+  useEffect(() => {
+    if (!isDrawerOpen) return;
+    closeRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [isDrawerOpen, onClose]);
 
   function handleLogout() {
+    onClose();
     logout();
     navigate("/login", { replace: true });
   }
 
+  const groups = NAV_GROUPS.filter((group) => !group.private || isAuthenticated);
+
   return (
     <>
       <div
-        className={`${styles.overlay} ${isOpen ? styles.overlayVisible : ""}`}
+        className={`${styles.overlay} ${isDrawerOpen ? styles.overlayVisible : ""}`}
         onClick={onClose}
+        aria-hidden="true"
       />
-      <aside className={`${styles.sidebar} ${isOpen ? styles.sidebarOpen : ""}`}>
-        <div className={styles.brand}>
-          <div className={styles.logo}>
-            <img
-              src="https://i.postimg.cc/yWq9jFRD/Atlas-Capital.jpg"
-              alt="AtlasCapital"
-              className={styles.logoImage}
-            />
-          </div>
-          <span className={styles.brandText}>AtlasCapital</span>
-          <button className={styles.closeButton} onClick={onClose} aria-label="Fechar menu">
+      <aside
+        id="app-sidebar"
+        className={`${styles.sidebar} ${isOpen ? styles.sidebarOpen : ""}`}
+        aria-label="Menu principal"
+      >
+        <div className={styles.brandRow}>
+          <Link to="/" className={styles.brandLink} onClick={onClose}>
+            <BrandLogo size={38} />
+          </Link>
+          <button ref={closeRef} className={styles.closeButton} onClick={onClose} aria-label="Fechar menu">
             <X size={20} />
           </button>
         </div>
 
-        <nav className={styles.nav}>
-          {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              onClick={onClose}
-              className={({ isActive }) =>
-                `${styles.navLink} ${isActive ? styles.navLinkActive : ""}`
-              }
-            >
-              <Icon size={18} />
-              {label}
-            </NavLink>
+        {isAuthenticated && onAddStock && (
+          <Button
+            variant="primary"
+            fullWidth
+            icon={<Plus size={18} />}
+            onClick={() => {
+              onClose();
+              onAddStock();
+            }}
+            className={styles.addButton}
+          >
+            Nova ação
+          </Button>
+        )}
+
+        <nav className={styles.nav} aria-label="Seções">
+          {groups.map((group) => (
+            <div key={group.title} className={styles.group}>
+              <span className={styles.groupTitle}>{group.title}</span>
+              <ul className={styles.list}>
+                {group.items.map(({ to, label, icon: Icon, end }) => (
+                  <li key={to}>
+                    <NavLink
+                      to={to}
+                      end={end}
+                      onClick={onClose}
+                      className={({ isActive }) => `${styles.navLink} ${isActive ? styles.navLinkActive : ""}`}
+                    >
+                      <Icon size={18} aria-hidden="true" />
+                      <span>{label}</span>
+                    </NavLink>
+                  </li>
+                ))}
+              </ul>
+            </div>
           ))}
         </nav>
 
         <div className={styles.spacer} />
 
-        {showAddButton && (
-          <button className={styles.addButton} onClick={onAddStock}>
-            <Plus size={18} />
-            Nova Ação
-          </button>
-        )}
-
-        {showUser && user && (
+        {isAuthenticated && user ? (
           <div className={styles.userBlock}>
-            <div className={styles.userAvatar}>{user.name.charAt(0).toUpperCase()}</div>
-            <div className={styles.userInfo}>
-              <div className={styles.userName}>{user.name}</div>
-              <div className={styles.userEmail}>{user.email}</div>
+            <div className={styles.userAvatar} aria-hidden="true">
+              {user.name.trim().charAt(0).toUpperCase() || "?"}
             </div>
-            <button className={styles.logoutButton} onClick={handleLogout} aria-label="Sair da conta">
-              <LogOut size={16} />
+            <div className={styles.userInfo}>
+              <div className={styles.userName} title={user.name}>{user.name}</div>
+              <div className={styles.userEmail} title={user.email}>{user.email}</div>
+            </div>
+            <button className={styles.logoutButton} onClick={handleLogout} aria-label="Sair da conta" title="Sair">
+              <LogOut size={17} />
             </button>
           </div>
+        ) : (
+          <div className={styles.guestActions}>
+            <Link to="/login" className={styles.guestLink} onClick={onClose}>
+              <LogIn size={16} aria-hidden="true" /> Entrar
+            </Link>
+            <Link to="/register" className={`${styles.guestLink} ${styles.guestPrimary}`} onClick={onClose}>
+              <UserPlus size={16} aria-hidden="true" /> Criar conta
+            </Link>
+          </div>
         )}
-
-        <div className={styles.footerNote}>AtlasCapital · Gestão de carteira</div>
       </aside>
     </>
   );

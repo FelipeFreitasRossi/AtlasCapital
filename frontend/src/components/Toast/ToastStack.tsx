@@ -1,29 +1,19 @@
-// Fica "ouvindo" o toastStore e desenha cada toast atual na tela.
-// Renderizado uma única vez, dentro do AppShell, então funciona em
-// qualquer página sem precisar ser adicionado de novo em cada uma.
+// frontend/src/components/Toast/ToastStack.tsx
+// Renderizado uma vez na raiz do app (inclusive nas telas de login), com
+// região aria-live para leitores de tela.
 
 import { useEffect, useState } from "react";
-import { CheckCircle2, AlertCircle, Info, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from "lucide-react";
 import styles from "./ToastStack.module.css";
 import { dismissToast, subscribeToasts } from "./toastStore";
-import type { ToastItem } from "./toastStore";
+import type { ToastItem, ToastTone } from "./toastStore";
 
-const TONE_CLASS: Record<ToastItem["tone"], string> = {
-  success: styles.toastSuccess,
-  error: styles.toastError,
-  info: styles.toastInfo,
-};
-
-const TONE_ICON: Record<ToastItem["tone"], typeof CheckCircle2> = {
+const ICONS: Record<ToastTone, typeof CheckCircle2> = {
   success: CheckCircle2,
   error: AlertCircle,
   info: Info,
-};
-
-const TONE_ICON_CLASS: Record<ToastItem["tone"], string> = {
-  success: styles.iconSuccess,
-  error: styles.iconError,
-  info: styles.iconInfo,
+  warning: AlertTriangle,
 };
 
 export function ToastStack() {
@@ -31,22 +21,24 @@ export function ToastStack() {
 
   useEffect(() => subscribeToasts(setToasts), []);
 
-  if (toasts.length === 0) return null;
-
-  return (
-    <div className={styles.stack}>
+  return createPortal(
+    <div className={styles.stack} aria-live="polite" aria-relevant="additions">
       {toasts.map((toast) => {
-        const Icon = TONE_ICON[toast.tone];
+        const Icon = ICONS[toast.tone];
         return (
-          <div key={toast.id} className={`${styles.toast} ${TONE_CLASS[toast.tone]}`}>
-            <Icon size={17} className={TONE_ICON_CLASS[toast.tone]} />
-            <span>{toast.message}</span>
-            <button className={styles.closeButton} onClick={() => dismissToast(toast.id)} aria-label="Fechar aviso">
+          <div key={toast.id} className={`${styles.toast} ${styles[toast.tone]}`} role={toast.tone === "error" ? "alert" : "status"}>
+            <Icon size={18} className={styles.icon} aria-hidden="true" />
+            <div className={styles.content}>
+              {toast.title && <strong className={styles.title}>{toast.title}</strong>}
+              <span>{toast.message}</span>
+            </div>
+            <button className={styles.close} onClick={() => dismissToast(toast.id)} aria-label="Fechar aviso">
               <X size={14} />
             </button>
           </div>
         );
       })}
-    </div>
+    </div>,
+    document.body,
   );
 }

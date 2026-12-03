@@ -1,87 +1,127 @@
 // frontend/src/pages/Auth/OnboardingPage.tsx
+// Boas-vindas na primeira visita. Usa navegação do React Router (antes:
+// window.location.href, que recarregava a página e entrava em loop).
 
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
+import type { KeyboardEvent } from "react";
+import { Navigate, useNavigate } from "react-router-dom";
+import { ArrowLeft, ArrowRight, BellRing, Check, LineChart, Wallet, Wand2 } from "lucide-react";
 import { useOnboarding } from "../../hooks/useOnboarding";
-import { LineChart, Wallet, FileBarChart } from "lucide-react";
+import { useAuth } from "../../context/AuthContext";
+import { useDocumentTitle } from "../../hooks/useDocumentTitle";
+import { BrandLogo } from "../../components/Brand/BrandLogo";
+import { Button, cx } from "../../components/ui";
 import styles from "./OnboardingPage.module.css";
 
 const SLIDES = [
   {
-    icon: <LineChart size={48} />,
-    title: "Acompanhe suas ações",
-    description: "Visualize o desempenho da sua carteira com gráficos interativos e métricas atualizadas em tempo real."
+    icon: Wallet,
+    title: "Monte sua carteira",
+    description: "Cadastre suas ações com quantidade, preço e data de compra. As cotações são buscadas automaticamente.",
   },
   {
-    icon: <Wallet size={48} />,
-    title: "Gerencie sua carteira",
-    description: "Cadastre suas ações, acompanhe preços de compra e venda, e tenha uma visão completa do seu patrimônio."
+    icon: LineChart,
+    title: "Acompanhe o desempenho",
+    description: "Veja o resultado de cada posição, a alocação do patrimônio e a diversificação por setor em gráficos claros.",
   },
   {
-    icon: <FileBarChart size={48} />,
-    title: "Exporte relatórios",
-    description: "Baixe seus dados em PDF, Excel ou CSV para análises offline e compartilhamento."
-  }
+    icon: Wand2,
+    title: "Simule e projete",
+    description: "Teste compras e vendas antes de operar e veja projeções estatísticas baseadas em preços reais.",
+  },
+  {
+    icon: BellRing,
+    title: "Receba alertas e relatórios",
+    description: "Crie alertas de preço e patrimônio e exporte relatórios em PDF, Excel ou CSV quando precisar.",
+  },
 ];
 
 export function OnboardingPage() {
-  const [currentSlide, setCurrentSlide] = useState(0);
+  const { user } = useAuth();
   const { hasSeenOnboarding, markOnboardingAsSeen } = useOnboarding();
+  const navigate = useNavigate();
+  const [index, setIndex] = useState(0);
+  const [direction, setDirection] = useState<1 | -1>(1);
+  useDocumentTitle("Boas-vindas");
+
+  const isLast = index === SLIDES.length - 1;
+  const slide = SLIDES[index];
+  const Icon = slide.icon;
 
   useEffect(() => {
-    if (hasSeenOnboarding) {
-      window.location.href = "/";
-    }
-  }, [hasSeenOnboarding]);
+    document.getElementById("onboarding-next")?.focus();
+  }, []);
 
-  const handleNext = () => {
-    if (currentSlide < SLIDES.length - 1) {
-      setCurrentSlide(currentSlide + 1);
-    } else {
-      handleFinish();
-    }
-  };
+  if (hasSeenOnboarding) return <Navigate to="/" replace />;
 
-  const handleFinish = () => {
+  function finish() {
     markOnboardingAsSeen();
-    window.location.href = "/";
-  };
+    navigate("/", { replace: true });
+  }
 
-  const handleSkip = () => {
-    handleFinish();
-  };
+  function goTo(next: number) {
+    if (next < 0 || next >= SLIDES.length) return;
+    setDirection(next > index ? 1 : -1);
+    setIndex(next);
+  }
 
-  const handleDotClick = (index: number) => {
-    setCurrentSlide(index);
-  };
-
-  const isLastSlide = currentSlide === SLIDES.length - 1;
-
-  if (hasSeenOnboarding) {
-    return null;
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === "ArrowRight") goTo(index + 1);
+    if (event.key === "ArrowLeft") goTo(index - 1);
   }
 
   return (
-    <div className={styles.container}>
-      <button className={styles.skipButton} onClick={handleSkip}>
-        Pular
-      </button>
-      <div className={styles.content}>
-        <div className={styles.iconWrapper}>{SLIDES[currentSlide].icon}</div>
-        <h1 className={styles.title}>{SLIDES[currentSlide].title}</h1>
-        <p className={styles.description}>{SLIDES[currentSlide].description}</p>
-        <div className={styles.dots}>
-          {SLIDES.map((_, index) => (
+    <div className={styles.screen} onKeyDown={handleKeyDown}>
+      <div className={styles.card}>
+        <div className={styles.top}>
+          <BrandLogo size={32} />
+          <button type="button" className={styles.skip} onClick={finish}>
+            Pular
+          </button>
+        </div>
+
+        {index === 0 && user && <p className={styles.greeting}>Olá, {user.name.split(" ")[0]}! 👋</p>}
+
+        <section
+          key={index}
+          className={cx(styles.slide, direction === 1 ? styles.fromRight : styles.fromLeft)}
+          aria-live="polite"
+          aria-roledescription="slide"
+          aria-label={`${index + 1} de ${SLIDES.length}`}
+        >
+          <span className={styles.iconRing} aria-hidden="true">
+            <Icon size={34} />
+          </span>
+          <h1 className={styles.title}>{slide.title}</h1>
+          <p className={styles.description}>{slide.description}</p>
+        </section>
+
+        <div className={styles.dots} role="group" aria-label="Etapas das boas-vindas">
+          {SLIDES.map((item, i) => (
             <button
-              key={index}
-              className={`${styles.dot} ${currentSlide === index ? styles.dotActive : ""}`}
-              onClick={() => handleDotClick(index)}
-              aria-label={`Ir para slide ${index + 1}`}
+              key={item.title}
+              type="button"
+              className={cx(styles.dot, i === index && styles.dotActive)}
+              onClick={() => goTo(i)}
+              aria-label={`Ir para a etapa ${i + 1}: ${item.title}`}
+              aria-current={i === index ? "step" : undefined}
             />
           ))}
         </div>
-        <button className={styles.nextButton} onClick={handleNext}>
-          {isLastSlide ? "Começar" : "Próximo"}
-        </button>
+
+        <div className={styles.actions}>
+          <Button variant="ghost" icon={<ArrowLeft size={16} />} onClick={() => goTo(index - 1)} disabled={index === 0}>
+            Voltar
+          </Button>
+          <Button
+            id="onboarding-next"
+            variant="primary"
+            iconRight={isLast ? <Check size={16} /> : <ArrowRight size={16} />}
+            onClick={() => (isLast ? finish() : goTo(index + 1))}
+          >
+            {isLast ? "Começar" : "Próximo"}
+          </Button>
+        </div>
       </div>
     </div>
   );

@@ -1,67 +1,62 @@
 // frontend/src/services/authService.ts
 
-import { API_BASE_URL } from './apiConfig';
-import type { User, LoginInput, RegisterInput } from '../types/auth';
+import { API_BASE_URL } from "./apiConfig";
+import { clearToken, request, setToken } from "../lib/http";
+import { readJson, removeItem, writeItem } from "../lib/storage";
+import type { AuthResponse, LoginInput, RegisterInput, User } from "../types/auth";
 
-const SESSION_KEY = 'atlascapital:session';
-const TOKEN_KEY = 'atlascapital:token';
+const SESSION_KEY = "atlascapital:session";
+
+function persistSession({ user, token }: AuthResponse): User {
+  setToken(token);
+  writeItem(SESSION_KEY, JSON.stringify(user));
+  return user;
+}
+
+function isUser(value: unknown): value is User {
+  const user = value as User | null;
+  return Boolean(user && typeof user.id === "string" && typeof user.name === "string" && typeof user.email === "string");
+}
 
 export const authService = {
   async login(data: LoginInput): Promise<User> {
-    const response = await fetch(`${API_BASE_URL}/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
+    const result = await request<AuthResponse>(`${API_BASE_URL}/auth/login`, {
+      method: "POST",
+      body: { email: data.email.trim().toLowerCase(), password: data.password },
+      errorMessage: "Não foi possível entrar. Tente novamente.",
     });
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.error || 'Erro ao fazer login.');
-    }
-    const result = await response.json();
-    localStorage.setItem(TOKEN_KEY, result.token);
-    localStorage.setItem(SESSION_KEY, JSON.stringify(result.user));
-    return result.user;
+    return persistSession(result);
   },
 
   async register(data: RegisterInput): Promise<User> {
-    const response = await fetch(`${API_BASE_URL}/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
+    const result = await request<AuthResponse>(`${API_BASE_URL}/auth/register`, {
+      method: "POST",
+      body: { name: data.name.trim(), email: data.email.trim().toLowerCase(), password: data.password },
+      errorMessage: "Não foi possível criar a conta. Tente novamente.",
     });
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.error || 'Erro ao criar conta.');
-    }
-    const result = await response.json();
-    // 👇 SALVA O TOKEN TAMBÉM NO REGISTRO
-    localStorage.setItem(TOKEN_KEY, result.token);
-    localStorage.setItem(SESSION_KEY, JSON.stringify(result.user));
-    return result.user;
+    return persistSession(result);
   },
 
-  async getCurrentUser(): Promise<User | null> {
-    const token = localStorage.getItem(TOKEN_KEY);
-    if (!token) return null;
-    try {
-      const response = await fetch(`${API_BASE_URL}/auth/me`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!response.ok) {
-        localStorage.removeItem(TOKEN_KEY);
-        localStorage.removeItem(SESSION_KEY);
-        return null;
-      }
-      const user = await response.json();
-      localStorage.setItem(SESSION_KEY, JSON.stringify(user));
-      return user;
-    } catch {
-      return null;
-    }
+  /** Confirma a sessão com o servidor. Lança ApiError (401 = sessão inválida; 0 = sem conexão). */
+  async fetchCurrentUser(): Promise<User> {
+    const user = await request<User>(`${API_BASE_URL}/auth/me`, { auth: true, timeoutMs: 70_000 });
+    writeItem(SESSION_KEY, JSON.stringify(user));
+    return user;
+  },
+
+  async refreshSession(): Promise<User> {
+    const result = await request<AuthResponse>(`${API_BASE_URL}/auth/refresh`, { method: "POST", auth: true });
+    return persistSession(result);
+  },
+
+  /** Usuário salvo da última sessão (exibido enquanto o servidor confirma). */
+  getCachedUser(): User | null {
+    const cached = readJson<unknown>(SESSION_KEY);
+    return isUser(cached) ? cached : null;
   },
 
   logout(): void {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(SESSION_KEY);
+    clearToken();
+    removeItem(SESSION_KEY);
   },
 };

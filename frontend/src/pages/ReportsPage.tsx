@@ -1,159 +1,110 @@
 // frontend/src/pages/ReportsPage.tsx
+// Exportação + pré-visualização exatamente com os mesmos números do arquivo.
 
+import { useMemo } from "react";
+import { FileBarChart, Info } from "lucide-react";
 import pageStyles from "./Page.module.css";
+import styles from "./ReportsPage.module.css";
+import { PageHeader } from "../components/PageHeader/PageHeader";
 import { ExportButtons } from "../components/ExportButtons/ExportButtons";
 import { Reveal } from "../components/Reveal/Reveal";
-import { useWalletContext } from "../components/Layout/AppShell";
-
-function formatCurrency(value: number): string {
-  return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-}
-
-// Estilos inline com tipagem correta
-const styles: Record<string, React.CSSProperties> = {
-  previewCard: {
-    background: "linear-gradient(160deg, var(--bg-elevated), var(--bg-surface))",
-    border: "1px solid var(--border-subtle)",
-    borderRadius: "var(--radius-md)",
-    boxShadow: "var(--shadow-card)",
-    overflow: "hidden",
-  },
-  previewHeader: {
-    padding: "20px 22px 6px",
-    fontFamily: "var(--font-display)",
-    fontSize: "15px",
-    fontWeight: "700",
-    color: "var(--text-primary)",
-  },
-  previewHint: {
-    padding: "0 22px 16px",
-    fontSize: "13px",
-    color: "var(--text-secondary)",
-  },
-  tableWrapper: {
-    overflowX: "auto",
-    WebkitOverflowScrolling: "touch",
-    padding: "0 4px 4px 4px",
-  },
-  table: {
-    width: "100%",
-    minWidth: "640px",
-    borderCollapse: "collapse",
-    fontSize: "13px",
-  },
-  th: {
-    textAlign: "left",
-    fontSize: "11px",
-    textTransform: "uppercase",
-    letterSpacing: "0.06em",
-    color: "var(--text-muted)",
-    padding: "12px 16px",
-    borderBottom: "1px solid var(--border-subtle)",
-    whiteSpace: "nowrap",
-  },
-  td: {
-    padding: "10px 16px",
-    borderBottom: "1px solid var(--border-subtle)",
-    color: "var(--text-primary)",
-    whiteSpace: "nowrap",
-  },
-  numeric: {
-    textAlign: "right",
-    fontVariantNumeric: "tabular-nums",
-  },
-  tickerCell: {
-    fontWeight: "600",
-    color: "var(--gold-400)",
-  },
-  positive: {
-    color: "var(--green-400)",
-  },
-  negative: {
-    color: "var(--red-400)",
-  },
-  emptyState: {
-    padding: "20px 22px 24px",
-    fontSize: "13px",
-    color: "var(--text-secondary)",
-    textAlign: "center",
-  },
-};
+import { Card, CardHeader, EmptyState, ErrorState, LoadingBlock, cx } from "../components/ui";
+import { usePortfolio } from "../context/PortfolioContext";
+import { formatCurrency, formatIsoDay, formatNumber, formatPercent } from "../lib/format";
 
 export function ReportsPage() {
-  const { stocks, isLoading, error } = useWalletContext();
-
-  if (isLoading) {
-    return <div className={pageStyles.loadingState}>Aguarde...</div>;
-  }
-
-  if (error) {
-    return <div className={pageStyles.errorState}>{error}</div>;
-  }
+  const { stocks, totals, status, error, reload } = usePortfolio();
+  const isLoading = status === "loading" || status === "idle";
+  const rows = useMemo(
+    () => [...stocks].sort((a, b) => a.ticker.localeCompare(b.ticker) || a.purchaseDate.localeCompare(b.purchaseDate)),
+    [stocks],
+  );
 
   return (
-    <div>
-      <div className={pageStyles.pageHeader}>
-        <div className={pageStyles.pageTitle}>Relatórios</div>
-        <div className={pageStyles.pageSubtitle}>
-          Baixe o resumo da sua carteira em PDF, Excel ou CSV
-        </div>
-      </div>
+    <div className={pageStyles.stack}>
+      <PageHeader title="Relatórios" subtitle="Baixe o resumo da sua carteira em PDF, Excel ou CSV." />
 
-      <Reveal delay={0}>
-        <ExportButtons stocks={stocks} />
-      </Reveal>
+      {status === "error" && error ? (
+        <Card>
+          <ErrorState message={error} onRetry={() => void reload()} />
+        </Card>
+      ) : (
+        <>
+          <Reveal>
+            <Card>
+              <CardHeader icon={<FileBarChart size={18} />} title="Exportar" subtitle="Os arquivos são gerados no seu navegador com as últimas cotações carregadas." />
+              <ExportButtons stocks={stocks} />
+              <p className={cx(pageStyles.note, styles.note)}>
+                <Info size={14} aria-hidden="true" />
+                O CSV usa ponto e vírgula e vírgula decimal (padrão do Excel em português). No Excel (.xlsx), os valores
+                ficam como números, prontos para somar e filtrar.
+              </p>
+            </Card>
+          </Reveal>
 
-      <Reveal delay={0.05} className={pageStyles.sectionGap}>
-        <div style={styles.previewCard}>
-          <div style={styles.previewHeader}>Pré-visualização</div>
-          <div style={styles.previewHint}>
-            Estes são os dados que serão incluídos no arquivo exportado.
-          </div>
+          <Reveal delay={0.05}>
+            <Card padded={false}>
+              <div className={styles.previewHeader}>
+                <CardHeader title="Pré-visualização" subtitle="Dados que serão incluídos no arquivo exportado" />
+              </div>
 
-          {stocks.length === 0 ? (
-            <div style={styles.emptyState}>Nenhuma ação cadastrada ainda.</div>
-          ) : (
-            <div style={styles.tableWrapper}>
-              <table style={styles.table}>
-                <thead>
-                  <tr>
-                    <th style={styles.th}>Ticker</th>
-                    <th style={styles.th}>Empresa</th>
-                    <th style={{ ...styles.th, ...styles.numeric }}>Quantidade</th>
-                    <th style={{ ...styles.th, ...styles.numeric }}>Preço Compra</th>
-                    <th style={{ ...styles.th, ...styles.numeric }}>Preço Atual</th>
-                    <th style={{ ...styles.th, ...styles.numeric }}>Resultado</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {stocks.map((stock) => {
-                    const result = stock.quantity * (stock.currentPrice - stock.buyPrice);
-                    const isPositive = result >= 0;
-                    return (
-                      <tr key={stock.id}>
-                        <td style={{ ...styles.td, ...styles.tickerCell }}>{stock.ticker}</td>
-                        <td style={styles.td}>{stock.name}</td>
-                        <td style={{ ...styles.td, ...styles.numeric }}>{stock.quantity}</td>
-                        <td style={{ ...styles.td, ...styles.numeric }}>{formatCurrency(stock.buyPrice)}</td>
-                        <td style={{ ...styles.td, ...styles.numeric }}>{formatCurrency(stock.currentPrice)}</td>
-                        <td
-                          style={{
-                            ...styles.td,
-                            ...styles.numeric,
-                            ...(isPositive ? styles.positive : styles.negative),
-                          }}
-                        >
-                          {formatCurrency(result)}
+              {isLoading ? (
+                <div className={styles.padded}><LoadingBlock lines={5} /></div>
+              ) : rows.length === 0 ? (
+                <EmptyState title="Nenhuma ação cadastrada" description="Cadastre ações para gerar relatórios." />
+              ) : (
+                <div className={styles.tableWrapper}>
+                  <table className={styles.table}>
+                    <caption className="visually-hidden">Pré-visualização do relatório da carteira</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Ticker</th>
+                        <th scope="col">Empresa</th>
+                        <th scope="col">Compra</th>
+                        <th scope="col" className={styles.numeric}>Qtd.</th>
+                        <th scope="col" className={styles.numeric}>Preço compra</th>
+                        <th scope="col" className={styles.numeric}>Preço atual</th>
+                        <th scope="col" className={styles.numeric}>Investido</th>
+                        <th scope="col" className={styles.numeric}>Valor atual</th>
+                        <th scope="col" className={styles.numeric}>Resultado</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((stock) => (
+                        <tr key={stock.id}>
+                          <td className={styles.ticker}>{stock.ticker}</td>
+                          <td className={styles.name} title={stock.name}>{stock.name}</td>
+                          <td>{formatIsoDay(stock.purchaseDate)}</td>
+                          <td className={styles.numeric}>{formatNumber(stock.quantity)}</td>
+                          <td className={styles.numeric}>{formatCurrency(stock.buyPrice)}</td>
+                          <td className={styles.numeric}>{formatCurrency(stock.currentPrice)}</td>
+                          <td className={styles.numeric}>{formatCurrency(stock.investedValue)}</td>
+                          <td className={styles.numeric}>{formatCurrency(stock.currentValue)}</td>
+                          <td className={cx(styles.numeric, stock.profitLoss >= 0 ? "positive" : "negative")}>
+                            {formatCurrency(stock.profitLoss)}
+                            <span className={styles.percent}>{formatPercent(stock.profitLossPercent)}</span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr>
+                        <th scope="row" colSpan={6}>Total</th>
+                        <td className={styles.numeric}>{formatCurrency(totals.investedValue)}</td>
+                        <td className={styles.numeric}>{formatCurrency(totals.currentValue)}</td>
+                        <td className={cx(styles.numeric, totals.profitLoss >= 0 ? "positive" : "negative")}>
+                          {formatCurrency(totals.profitLoss)}
+                          <span className={styles.percent}>{formatPercent(totals.profitLossPercent)}</span>
                         </td>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      </Reveal>
+                    </tfoot>
+                  </table>
+                </div>
+              )}
+            </Card>
+          </Reveal>
+        </>
+      )}
     </div>
   );
 }

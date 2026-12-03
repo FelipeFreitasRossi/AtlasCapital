@@ -1,285 +1,345 @@
-import { useEffect, useState } from "react";
-import { AlertTriangle, Wand2, ChevronDown } from "lucide-react";
+// frontend/src/pages/SimulationPage.tsx
+//
+// Simulação "E se". Correções principais:
+// - o preço era um slider limitado a ±50% do preço atual (para um ativo novo,
+//   R$ 25 a R$ 75!) — agora é um campo livre, com atalho para a cotação real;
+// - os campos eram zerados a cada atualização da carteira;
+// - a venda considerava só o primeiro lançamento do ticker (backend corrigido).
+
+import { useMemo, useState } from "react";
+import type { FormEvent } from "react";
+import { AlertTriangle, ArrowRight, Search, Sparkles, Wand2 } from "lucide-react";
+import pageStyles from "./Page.module.css";
 import styles from "./SimulationPage.module.css";
 import { PageHeader } from "../components/PageHeader/PageHeader";
 import { Reveal } from "../components/Reveal/Reveal";
-import { useWalletContext } from "../components/Layout/AppShell";
+import { Button, Card, CardHeader, EmptyState, Field, InlineAlert, SegmentedControl, SelectModal, cx, inputClassName } from "../components/ui";
+import { usePortfolio } from "../context/PortfolioContext";
 import { simulateOperation } from "../services/aiService";
-import { StockSelectorModal } from "../components/StockSelectorModal/StockSelectorModal";
+import { marketService } from "../services/stockService";
+import { getErrorMessage } from "../lib/http";
+import { formatCurrency, formatNumber, formatPercent, formatSignedCurrency, parseDecimal } from "../lib/format";
 import type { PortfolioMetrics, SimulationResponse } from "../types/aiFeatures";
 
-const NEW_ASSET_OPTION = "__new__";
+const NEW_ASSET = "__novo__";
+type Action = "buy" | "sell";
 
-function formatCurrency(value: number): string {
-  return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+function toText(value: number) {
+  return Number.isFinite(value) ? String(Math.round(value * 100) / 100).replace(".", ",") : "";
 }
 
-function MetricsColumn({ title, metrics }: { title: string; metrics: PortfolioMetrics }) {
-  const isPositive = metrics.profitLoss >= 0;
+const RISK_LABEL: Record<PortfolioMetrics["concentrationRisk"], string> = { baixo: "Baixo", médio: "Médio", alto: "Alto" };
+
+function MetricRow({ label, before, after, format, highlight = false }: { label: string; before: number; after: number; format: (v: number) => string; highlight?: boolean }) {
+  const delta = after - before;
   return (
-    <div className={styles.comparisonColumn}>
-      <div className={styles.comparisonLabel}>{title}</div>
-      <div className={styles.metricRow}>
-        <span>Patrimônio</span>
-        <span className={styles.metricValue}>{formatCurrency(metrics.currentValue)}</span>
-      </div>
-      <div className={styles.metricRow}>
-        <span>Resultado</span>
-        <span className={`${styles.metricValue} ${isPositive ? styles.positive : styles.negative}`}>
-          {formatCurrency(metrics.profitLoss)} ({metrics.profitLossPercent.toFixed(1)}%)
-        </span>
-      </div>
-      <div className={styles.metricRow}>
-        <span>Concentração</span>
-        <span className={styles.metricValue}>
-          {metrics.concentrationRisk} {metrics.topSector ? `(${metrics.topSector})` : ""}
-        </span>
-      </div>
+    <div className={cx(styles.metricRow, highlight && styles.metricHighlight)}>
+      <span className={styles.metricLabel}>{label}</span>
+      <span className={styles.metricBefore}>{format(before)}</span>
+      <ArrowRight size={14} className={styles.metricArrow} aria-hidden="true" />
+      <span className={styles.metricAfter}>
+        {format(after)}
+        {Math.abs(delta) > 0.004 && (
+          <span className={cx(styles.metricDelta, delta > 0 ? "positive" : "negative")}>{delta > 0 ? "▲" : "▼"}</span>
+        )}
+      </span>
+    </div>
+  );
+}
+
+function SectorComparison({ before, after }: { before: PortfolioMetrics; after: PortfolioMetrics }) {
+  const sectors = useMemo(() => {
+    const names = new Set([...before.sectorBreakdown, ...after.sectorBreakdown].map((s) => s.sector));
+    return [...names]
+      .map((sector) => ({
+        sector,
+        before: before.sectorBreakdown.find((s) => s.sector === sector)?.percent ?? 0,
+        after: after.sectorBreakdown.find((s) => s.sector === sector)?.percent ?? 0,
+      }))
+      .sort((a, b) => b.after - a.after)
+      .slice(0, 6);
+  }, [before, after]);
+
+  if (sectors.length === 0) return null;
+  return (
+    <div className={styles.sectors}>
+      <h3 className={styles.sectorsTitle}>Peso por setor (antes → depois)</h3>
+      <ul className={styles.sectorList}>
+        {sectors.map((item) => (
+          <li key={item.sector} className={styles.sectorRow}>
+            <div className={styles.sectorHeader}>
+              <span>{item.sector}</span>
+              <span className={styles.sectorValues}>
+                {formatPercent(item.before, { signed: false })} → <strong>{formatPercent(item.after, { signed: false })}</strong>
+              </span>
+            </div>
+            <div className={styles.sectorTrack}>
+              <span className={styles.sectorBefore} style={{ width: `${item.before}%` }} />
+              <span className={styles.sectorAfter} style={{ width: `${item.after}%` }} />
+            </div>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
 
 export function SimulationPage() {
-  const { stocks } = useWalletContext();
-
-  const [action, setAction] = useState<"buy" | "sell">("buy");
-  const [selectedTicker, setSelectedTicker] = useState<string>(stocks[0]?.ticker ?? "");
+  const { stocks, positions, openCreateForm } = usePortfolio();
+  const [action, setAction] = useState<Action>("buy");
+  const [selected, setSelected] = useState<string>("");
   const [newTicker, setNewTicker] = useState("");
   const [newName, setNewName] = useState("");
-  const [quantity, setQuantity] = useState(10);
-  const [price, setPrice] = useState(50);
+  const [quantity, setQuantity] = useState("");
+  const [price, setPrice] = useState("");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [isQuoting, setIsQuoting] = useState(false);
+  const [isSimulating, setIsSimulating] = useState(false);
   const [result, setResult] = useState<SimulationResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [isModalOpen, setIsModalOpen] = useState(false);
 
-  const isNewAsset = selectedTicker === NEW_ASSET_OPTION;
-  const selectedStock = stocks.find((stock) => stock.ticker === selectedTicker);
+  const isNewAsset = selected === NEW_ASSET;
+  const position = positions.find((p) => p.ticker === selected);
 
-  const stockOptions = [
-    ...stocks.map((s) => ({ id: s.id, ticker: s.ticker, name: s.name })),
-    { id: NEW_ASSET_OPTION, ticker: "+ Novo ativo", name: "Fora da carteira" },
-  ];
+  const options = useMemo(() => {
+    const base = [...positions]
+      .sort((a, b) => a.ticker.localeCompare(b.ticker))
+      .map((p) => ({ value: p.ticker, label: p.ticker, description: p.name, meta: `${formatNumber(p.quantity)} un.` }));
+    return action === "buy"
+      ? [...base, { value: NEW_ASSET, label: "Novo ativo", description: "Um ativo que ainda não está na carteira", icon: <Sparkles size={16} /> }]
+      : base;
+  }, [positions, action]);
 
-  useEffect(() => {
-    const basePrice = selectedStock?.currentPrice ?? 50;
-    setPrice(Math.round(basePrice * 100) / 100);
-    setQuantity(selectedStock ? Math.max(1, Math.min(10, Math.floor(selectedStock.quantity / 2) || 1)) : 10);
-    if (isNewAsset) {
+  function selectAsset(value: string) {
+    setSelected(value);
+    setErrors({});
+    setFormError(null);
+    setResult(null);
+    const p = positions.find((item) => item.ticker === value);
+    setPrice(p ? toText(p.currentPrice) : "");
+    setQuantity("");
+    if (value !== NEW_ASSET) {
       setNewTicker("");
       setNewName("");
     }
-  }, [selectedTicker, action, selectedStock, isNewAsset]);
+  }
 
-  const maxQuantity = action === "sell" && selectedStock ? selectedStock.quantity : 1000;
-  const referencePrice = selectedStock?.currentPrice ?? (price > 0 ? price : 50);
-  const priceMin = Math.max(0.01, referencePrice * 0.5);
-  const priceMax = referencePrice * 1.5;
-
-  const handleOpenModal = () => setIsModalOpen(true);
-  const handleCloseModal = () => setIsModalOpen(false);
-
-  const handleSelectTicker = (ticker: string) => {
-    setSelectedTicker(ticker);
-  };
-
-  const displayTicker = isNewAsset ? "Novo ativo" : selectedStock?.ticker || "Selecione um ativo";
-
-  async function handleSimulate() {
-    let ticker = "";
-    let name = "";
-
-    if (isNewAsset) {
-      ticker = newTicker.trim().toUpperCase();
-      name = newName.trim() || ticker;
-      if (!ticker) {
-        setError("Informe o ticker do novo ativo.");
-        return;
-      }
-    } else {
-      if (!selectedStock) {
-        setError("Selecione um ativo da carteira.");
-        return;
-      }
-      ticker = selectedStock.ticker;
-      name = selectedStock.name;
+  function changeAction(next: Action) {
+    setAction(next);
+    setResult(null);
+    setErrors({});
+    if (next === "sell" && selected === NEW_ASSET) {
+      setSelected("");
+      setPrice("");
     }
+  }
 
-    if (action === "sell" && !selectedStock) {
-      setError("Selecione um ativo que já esteja na sua carteira para simular uma venda.");
+  async function lookupNewAssetQuote() {
+    const ticker = newTicker.trim().toUpperCase();
+    if (!ticker) {
+      setErrors((prev) => ({ ...prev, ticker: "Informe o ticker." }));
       return;
     }
+    setIsQuoting(true);
+    setErrors((prev) => ({ ...prev, ticker: "" }));
+    try {
+      const quote = await marketService.getQuote(ticker);
+      setNewTicker(ticker);
+      setNewName(quote.name);
+      setPrice(toText(quote.currentPrice));
+    } catch (err) {
+      setErrors((prev) => ({ ...prev, ticker: getErrorMessage(err, "Cotação indisponível.") + " Informe o preço manualmente." }));
+    } finally {
+      setIsQuoting(false);
+    }
+  }
 
-    setError(null);
-    setIsLoading(true);
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    const nextErrors: Record<string, string> = {};
+    const qty = parseDecimal(quantity);
+    const unitPrice = parseDecimal(price);
+    const ticker = isNewAsset ? newTicker.trim().toUpperCase() : selected;
+
+    if (!selected) nextErrors.asset = "Selecione um ativo.";
+    if (isNewAsset && !/^[A-Z0-9][A-Z0-9.\-]{0,11}$/.test(ticker)) nextErrors.ticker = "Informe um ticker válido (ex.: VALE3).";
+    if (isNewAsset && positions.some((p) => p.ticker === ticker)) nextErrors.ticker = "Este ativo já está na carteira — selecione-o na lista.";
+    if (!Number.isFinite(qty) || qty <= 0) nextErrors.quantity = "Informe uma quantidade maior que zero.";
+    else if (action === "sell" && position && qty > position.quantity + 1e-9) {
+      nextErrors.quantity = `Você possui ${formatNumber(position.quantity)} ações de ${position.ticker}.`;
+    }
+    if (!Number.isFinite(unitPrice) || unitPrice <= 0) nextErrors.price = "Informe um preço maior que zero.";
+
+    setErrors(nextErrors);
+    setFormError(null);
+    if (Object.values(nextErrors).some(Boolean)) return;
+
+    setIsSimulating(true);
     try {
       const response = await simulateOperation({
         stocks,
         action,
         ticker,
-        name,
-        quantity,
-        price,
-        currentPrice: selectedStock?.currentPrice,
+        name: isNewAsset ? newName.trim() || ticker : position?.name,
+        quantity: qty,
+        price: unitPrice,
+        // Valor de mercado: cotação atual do ativo da carteira; para ativo novo, o preço informado.
+        currentPrice: position?.currentPrice,
       });
       setResult(response);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Não foi possível simular essa operação.");
+      setResult(null);
+      setFormError(getErrorMessage(err, "Não foi possível simular essa operação."));
     } finally {
-      setIsLoading(false);
+      setIsSimulating(false);
     }
   }
 
+  const operationValue = parseDecimal(quantity) * parseDecimal(price);
+
   return (
-    <div>
-      <PageHeader title="Simulação" subtitle='Veja o impacto de uma compra ou venda hipotética ("E se")' />
+    <div className={pageStyles.stack}>
+      <PageHeader title="Simulação" subtitle="Veja o impacto de uma compra ou venda hipotética antes de operar. Nada é salvo na carteira." />
 
-      <Reveal delay={0}>
-        <div className={styles.layout}>
-          <div className={styles.formCard}>
-            <div className={styles.cardTitle}>Configurar operação</div>
+      <div className={pageStyles.twoColumns}>
+        <Reveal>
+          <Card>
+            <CardHeader icon={<Wand2 size={18} />} title="Configurar operação" />
+            <form className={styles.form} onSubmit={handleSubmit} noValidate>
+              <SegmentedControl
+                label="Tipo de operação"
+                value={action}
+                onChange={changeAction}
+                fullWidth
+                options={[
+                  { value: "buy", label: "Comprar", tone: "positive" },
+                  { value: "sell", label: "Vender", tone: "negative" },
+                ]}
+              />
 
-            <div className={styles.actionToggle}>
-              <button
-                type="button"
-                className={`${styles.actionButton} ${action === "buy" ? styles.actionButtonActiveBuy : ""}`}
-                onClick={() => setAction("buy")}
-              >
-                Comprar
-              </button>
-              <button
-                type="button"
-                className={`${styles.actionButton} ${action === "sell" ? styles.actionButtonActiveSell : ""}`}
-                onClick={() => setAction("sell")}
-              >
-                Vender
-              </button>
-            </div>
-
-            {/* Campo Ativo com modal */}
-            <div className={styles.field}>
-              <label className={styles.label}>Ativo</label>
-              <div className={styles.selectorTrigger} onClick={handleOpenModal}>
-                <span className={styles.selectorText}>{displayTicker}</span>
-                <ChevronDown size={18} className={styles.selectorChevron} />
-              </div>
-            </div>
-
-            {isNewAsset && action === "buy" && (
-              <>
-                <div className={styles.field}>
-                  <label className={styles.label} htmlFor="sim-new-ticker">
-                    Ticker
-                  </label>
-                  <input
-                    id="sim-new-ticker"
-                    className={styles.input}
-                    placeholder="Ex: VALE3"
-                    value={newTicker}
-                    onChange={(e) => setNewTicker(e.target.value)}
-                  />
-                </div>
-                <div className={styles.field}>
-                  <label className={styles.label} htmlFor="sim-new-name">
-                    Nome da empresa
-                  </label>
-                  <input
-                    id="sim-new-name"
-                    className={styles.input}
-                    placeholder="Ex: Vale"
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                  />
-                </div>
-              </>
-            )}
-
-            <div className={styles.field}>
-              <label className={styles.label} htmlFor="sim-quantity">
-                Quantidade
-              </label>
-              <div className={styles.sliderRow}>
-                <input
-                  id="sim-quantity"
-                  type="range"
-                  className={styles.slider}
-                  min={1}
-                  max={maxQuantity}
-                  value={quantity}
-                  onChange={(e) => setQuantity(Number(e.target.value))}
+              <Field id="sim-asset" label="Ativo" error={errors.asset}>
+                <SelectModal
+                  id="sim-asset"
+                  value={selected}
+                  options={options}
+                  onChange={selectAsset}
+                  placeholder={positions.length === 0 && action === "sell" ? "Nenhum ativo para vender" : "Selecione um ativo"}
+                  modalTitle={action === "buy" ? "Ativo para comprar" : "Ativo para vender"}
+                  emptyMessage="Nenhum ativo na carteira."
+                  disabled={positions.length === 0 && action === "sell"}
                 />
-                <span className={styles.sliderValue}>{quantity} ações</span>
+              </Field>
+
+              {isNewAsset && (
+                <div className={styles.newAsset}>
+                  <div className={styles.tickerRow}>
+                    <Field label="Ticker" error={errors.ticker}>
+                      <input
+                        className={inputClassName}
+                        value={newTicker}
+                        onChange={(event) => setNewTicker(event.target.value.toUpperCase())}
+                        placeholder="VALE3"
+                        autoComplete="off"
+                        maxLength={12}
+                      />
+                    </Field>
+                    <Button className={styles.quoteButton} icon={<Search size={16} />} onClick={lookupNewAssetQuote} isLoading={isQuoting} loadingText="Buscando...">
+                      Cotação
+                    </Button>
+                  </div>
+                  <Field label="Nome da empresa" hint="Opcional">
+                    <input className={inputClassName} value={newName} onChange={(event) => setNewName(event.target.value)} placeholder="Vale S.A." autoComplete="off" />
+                  </Field>
+                </div>
+              )}
+
+              <div className={styles.grid}>
+                <Field
+                  label="Quantidade"
+                  error={errors.quantity}
+                  hint={action === "sell" && position ? `Disponível: ${formatNumber(position.quantity)}` : undefined}
+                >
+                  <input className={inputClassName} inputMode="decimal" value={quantity} onChange={(event) => setQuantity(event.target.value)} placeholder="100" autoComplete="off" />
+                </Field>
+                <Field label="Preço por ação (R$)" error={errors.price} hint={position ? `Cotação atual: ${formatCurrency(position.currentPrice)}` : undefined}>
+                  <input className={inputClassName} inputMode="decimal" value={price} onChange={(event) => setPrice(event.target.value)} placeholder="35,50" autoComplete="off" />
+                </Field>
               </div>
-            </div>
 
-            <div className={styles.field}>
-              <label className={styles.label} htmlFor="sim-price">
-                Preço da operação
-              </label>
-              <div className={styles.sliderRow}>
-                <input
-                  id="sim-price"
-                  type="range"
-                  className={styles.slider}
-                  min={priceMin}
-                  max={priceMax}
-                  step={0.01}
-                  value={price}
-                  onChange={(e) => setPrice(Number(e.target.value))}
-                />
-                <span className={styles.sliderValue}>{formatCurrency(price)}</span>
-              </div>
-            </div>
+              {action === "sell" && position && (
+                <button type="button" className={styles.linkButton} onClick={() => setQuantity(toText(position.quantity))}>
+                  Vender a posição inteira ({formatNumber(position.quantity)})
+                </button>
+              )}
 
-            {error && <div className={styles.errorMessage}>{error}</div>}
+              {Number.isFinite(operationValue) && operationValue > 0 && (
+                <p className={styles.operationTotal}>
+                  Valor da operação: <strong>{formatCurrency(operationValue)}</strong>
+                </p>
+              )}
 
-            <button className={styles.submitButton} onClick={handleSimulate} disabled={isLoading}>
-              <Wand2 size={16} style={{ marginRight: 6, verticalAlign: "text-bottom" }} />
-              {isLoading ? "Simulando..." : "Simular"}
-            </button>
-          </div>
+              {formError && <InlineAlert>{formError}</InlineAlert>}
 
-          <div className={styles.resultCard}>
-            <div className={styles.cardTitle}>Resultado da simulação</div>
+              <Button type="submit" variant="primary" fullWidth size="lg" icon={<Wand2 size={17} />} isLoading={isSimulating} loadingText="Simulando...">
+                Simular
+              </Button>
+            </form>
+          </Card>
+        </Reveal>
 
-            {!result && <div className={styles.emptyState}>Configure a operação ao lado e clique em "Simular".</div>}
-
-            {result && (
-              <>
+        <Reveal delay={0.06}>
+          <Card aria-live="polite">
+            <CardHeader title="Resultado da simulação" subtitle="Comparação da carteira antes e depois da operação" />
+            {positions.length === 0 && !result ? (
+              <EmptyState
+                compact
+                title="Carteira vazia"
+                description="Simule a compra de um novo ativo ou cadastre suas ações para comparar cenários."
+                action={<Button onClick={openCreateForm}>Cadastrar ação</Button>}
+              />
+            ) : !result ? (
+              <EmptyState compact icon={<Wand2 size={22} />} title="Nenhuma simulação ainda" description='Configure a operação e clique em "Simular".' />
+            ) : (
+              <div className={styles.result}>
                 <div className={styles.deltaBanner}>
-                  <span>Variação de patrimônio</span>
-                  <span className={result.deltaCurrentValue >= 0 ? styles.positive : styles.negative}>
-                    {result.deltaCurrentValue >= 0 ? "+" : ""}
-                    {formatCurrency(result.deltaCurrentValue)}
-                  </span>
+                  <span>Variação do patrimônio</span>
+                  <strong className={result.deltaCurrentValue >= 0 ? "positive" : "negative"}>{formatSignedCurrency(result.deltaCurrentValue)}</strong>
                 </div>
 
-                <div className={styles.comparisonGrid}>
-                  <MetricsColumn title="Antes" metrics={result.before} />
-                  <MetricsColumn title="Depois" metrics={result.after} />
+                <div className={styles.metrics}>
+                  <div className={styles.metricHead}>
+                    <span />
+                    <span>Antes</span>
+                    <span />
+                    <span>Depois</span>
+                  </div>
+                  <MetricRow label="Patrimônio" before={result.before.currentValue} after={result.after.currentValue} format={formatCurrency} highlight />
+                  <MetricRow label="Investido" before={result.before.investedValue} after={result.after.investedValue} format={formatCurrency} />
+                  <MetricRow label="Resultado" before={result.before.profitLoss} after={result.after.profitLoss} format={formatCurrency} />
+                  <MetricRow label="Rentabilidade" before={result.before.profitLossPercent} after={result.after.profitLossPercent} format={(v) => formatPercent(v)} />
+                  <div className={styles.metricRow}>
+                    <span className={styles.metricLabel}>Concentração</span>
+                    <span className={styles.metricBefore}>{RISK_LABEL[result.before.concentrationRisk]}</span>
+                    <ArrowRight size={14} className={styles.metricArrow} aria-hidden="true" />
+                    <span className={styles.metricAfter}>
+                      {RISK_LABEL[result.after.concentrationRisk]}
+                      {result.after.topSector && <span className={styles.metricSub}>{result.after.topSector}</span>}
+                    </span>
+                  </div>
                 </div>
 
                 {result.warning && (
-                  <div className={styles.warningBanner}>
-                    <AlertTriangle size={16} />
-                    {result.warning}
-                  </div>
+                  <InlineAlert tone="warning">
+                    <AlertTriangle size={16} aria-hidden="true" /> {result.warning}
+                  </InlineAlert>
                 )}
-              </>
-            )}
-          </div>
-        </div>
-      </Reveal>
 
-      {/* Modal de seleção */}
-      <StockSelectorModal
-        isOpen={isModalOpen}
-        onClose={handleCloseModal}
-        stocks={stockOptions}
-        selectedTicker={selectedTicker}
-        onSelect={handleSelectTicker}
-        title="Selecionar ativo"
-      />
+                <SectorComparison before={result.before} after={result.after} />
+              </div>
+            )}
+          </Card>
+        </Reveal>
+      </div>
     </div>
   );
 }

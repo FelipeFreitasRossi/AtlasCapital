@@ -1,120 +1,98 @@
 // frontend/src/pages/Sobre/SobrePage.tsx
 
+import { BarChart, Bell, Code2, FileText, FolderGit2, Layers, ShieldCheck, Target, TrendingUp, Wand2 } from "lucide-react";
 import { PageHeader } from "../../components/PageHeader/PageHeader";
 import { Reveal } from "../../components/Reveal/Reveal";
-import {
-  Target,
-  BarChart,
-  FileText,
-  Bell,
-  TrendingUp,
-  Layers,
-  Code2,
-  FolderGit2, // ✅ Substituído por FolderGit2 (ícone de repositório)
-} from "lucide-react";
-import styles from "./SobrePage.module.css";
+import { Card } from "../../components/ui";
+import { REPOSITORY_URL } from "../../services/apiConfig";
+import styles from "../ContentPage.module.css";
+
+const FEATURES = [
+  { icon: BarChart, title: "Dashboard", text: "Patrimônio, resultado, variação do dia, alocação e resultado por ativo." },
+  { icon: TrendingUp, title: "Previsão", text: "Projeção estatística sobre fechamentos reais, com intervalo de confiança." },
+  { icon: Wand2, title: "Simulação", text: "O impacto de uma compra ou venda antes de operar." },
+  { icon: Bell, title: "Alertas", text: "Avisos de queda, preço-alvo e meta de patrimônio." },
+  { icon: FileText, title: "Relatórios", text: "Exportação em PDF, Excel e CSV com os números da carteira." },
+  { icon: ShieldCheck, title: "Segurança", text: "Senhas com bcrypt, sessões com expiração e dados isolados por usuário." },
+];
+
+const STACK = [
+  { name: "Frontend", desc: "React, TypeScript, Vite, Recharts" },
+  { name: "API principal", desc: "Node.js, Express, TypeScript, MongoDB" },
+  { name: "API de análises", desc: "Python, FastAPI, NumPy" },
+  { name: "Dados de mercado", desc: "Yahoo Finance (cotações e histórico)" },
+];
 
 export function SobrePage() {
   return (
     <div>
-      <PageHeader
-        title="Sobre o AtlasCapital"
-        subtitle="Conheça a história e a missão do nosso projeto"
-      />
+      <PageHeader title="Sobre o AtlasCapital" subtitle="Conheça a missão e o que a plataforma oferece." />
+      <div className={styles.sections}>
+        <Reveal>
+          <Card className={styles.section}>
+            <h2 className={styles.sectionTitle}>
+              <span className={styles.sectionIcon} aria-hidden="true"><Target size={18} /></span>
+              Nossa missão
+            </h2>
+            <p className={styles.text}>
+              O AtlasCapital nasceu para tornar simples o acompanhamento de uma carteira de ações: cadastrar as
+              compras, ver quanto cada posição rende, entender a distribuição do patrimônio e tomar decisões com
+              informação — sem planilhas complicadas.
+            </p>
+          </Card>
+        </Reveal>
 
-      <Reveal delay={0}>
-        <div className={styles.card}>
-          <h2 className={styles.title}>
-            <Target size={20} className={styles.icon} />
-            Nossa Missão
-          </h2>
-          <p className={styles.text}>
-            O AtlasCapital nasceu com o objetivo de democratizar o acesso a ferramentas
-            de gestão de investimentos, oferecendo uma plataforma simples, intuitiva e
-            poderosa para investidores de todos os níveis.
-          </p>
-        </div>
-      </Reveal>
+        <Reveal>
+          <Card className={styles.section}>
+            <h2 className={styles.sectionTitle}>
+              <span className={styles.sectionIcon} aria-hidden="true"><Layers size={18} /></span>
+              O que oferecemos
+            </h2>
+            <div className={styles.featureGrid}>
+              {FEATURES.map(({ icon: Icon, title, text }) => (
+                <div className={styles.feature} key={title}>
+                  <Icon size={20} aria-hidden="true" />
+                  <span className={styles.featureTitle}>{title}</span>
+                  <span className={styles.featureText}>{text}</span>
+                </div>
+              ))}
+            </div>
+          </Card>
+        </Reveal>
 
-      <Reveal delay={0.08}>
-        <div className={styles.card}>
-          <h2 className={styles.title}>
-            <Layers size={20} className={styles.icon} />
-            O que oferecemos
-          </h2>
-          <ul className={styles.list}>
-            <li>
-              <BarChart size={18} className={styles.listIcon} />
-              <strong>Dashboard interativo</strong> – visualize o desempenho da sua carteira em tempo real.
-            </li>
-            <li>
-              <TrendingUp size={18} className={styles.listIcon} />
-              <strong>Gráficos intuitivos</strong> – acompanhe lucros e prejuízos de cada ação com cores diferenciadas.
-            </li>
-            <li>
-              <FileText size={18} className={styles.listIcon} />
-              <strong>Exportação de relatórios</strong> – baixe seus dados em PDF, Excel ou CSV.
-            </li>
-            <li>
-              <Bell size={18} className={styles.listIcon} />
-              <strong>Alertas personalizados</strong> – seja notificado sobre movimentos importantes da sua carteira.
-            </li>
-            <li>
-              <TrendingUp size={18} className={styles.listIcon} />
-              <strong>Simulações e previsões</strong> – tome decisões mais informadas com nossas ferramentas de análise.
-            </li>
-          </ul>
-        </div>
-      </Reveal>
+        <Reveal>
+          <Card className={styles.section}>
+            <h2 className={styles.sectionTitle}>
+              <span className={styles.sectionIcon} aria-hidden="true"><Code2 size={18} /></span>
+              Tecnologias
+            </h2>
+            <div className={styles.featureGrid}>
+              {STACK.map((item) => (
+                <div className={styles.feature} key={item.name}>
+                  <span className={styles.featureTitle}>{item.name}</span>
+                  <span className={styles.featureText}>{item.desc}</span>
+                </div>
+              ))}
+            </div>
+          </Card>
+        </Reveal>
 
-      <Reveal delay={0.16}>
-        <div className={styles.card}>
-          <h2 className={styles.title}>
-            <Code2 size={20} className={styles.icon} />
-            Tecnologias utilizadas
-          </h2>
-          <div className={styles.techGrid}>
-            <div className={styles.techItem}>
-              <span className={styles.techName}>Frontend</span>
-              <span className={styles.techDesc}>React, TypeScript, Vite, GSAP</span>
-            </div>
-            <div className={styles.techItem}>
-              <span className={styles.techName}>Backend (API)</span>
-              <span className={styles.techDesc}>Node.js, Express, TypeScript</span>
-            </div>
-            <div className={styles.techItem}>
-              <span className={styles.techName}>Backend (IA)</span>
-              <span className={styles.techDesc}>Python, FastAPI</span>
-            </div>
-            <div className={styles.techItem}>
-              <span className={styles.techName}>Banco de Dados</span>
-              <span className={styles.techDesc}>MongoDB</span>
-            </div>
-          </div>
-        </div>
-      </Reveal>
-
-      <Reveal delay={0.24}>
-        <div className={styles.card}>
-          <h2 className={styles.title}>
-            <FolderGit2 size={20} className={styles.icon} />
-            Contribua com o projeto
-          </h2>
-          <p className={styles.text}>
-            O AtlasCapital é um projeto open-source. Se você deseja contribuir, reportar
-            um problema ou sugerir uma melhoria, visite nosso repositório no GitHub:
-          </p>
-          <a
-            href="https://github.com/FelipeFreitasRossi/AtlasCapital"
-            target="_blank"
-            rel="noopener noreferrer"
-            className={styles.githubLink}
-          >
-            <FolderGit2 size={16} />
-            github.com/FelipeFreitasRossi/AtlasCapital
-          </a>
-        </div>
-      </Reveal>
+        <Reveal>
+          <Card className={styles.section}>
+            <h2 className={styles.sectionTitle}>
+              <span className={styles.sectionIcon} aria-hidden="true"><FolderGit2 size={18} /></span>
+              Código aberto
+            </h2>
+            <p className={styles.text}>
+              O AtlasCapital é open-source. Para contribuir, relatar um problema ou sugerir melhorias, visite o repositório.
+            </p>
+            <a href={REPOSITORY_URL} target="_blank" rel="noopener noreferrer" className={styles.externalLink}>
+              <FolderGit2 size={16} aria-hidden="true" /> github.com/FelipeFreitasRossi/AtlasCapital
+              <span className="visually-hidden"> (abre em nova aba)</span>
+            </a>
+          </Card>
+        </Reveal>
+      </div>
     </div>
   );
 }

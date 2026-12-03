@@ -1,12 +1,23 @@
 // frontend/src/components/StockForm/StockForm.tsx
+//
+// Cadastro/edição de ação.
+// - Busca a cotação REAL pelo ticker e preenche nome e preço atual.
+// - Mensagens de validação em português, por campo, vindas do front e do back.
+// - Bloqueia envio duplo e não permite data de compra futura.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
-import styles from "./StockForm.module.css";
+import { Search } from "lucide-react";
 import { DateField } from "../DateField/DateField";
-import type { StockInput, StockWithMetrics } from "../../types/stock";
+import { Button, Field, InlineAlert, Modal, inputClassName } from "../ui";
+import { marketService } from "../../services/stockService";
+import { ApiError, getErrorMessage } from "../../lib/http";
+import { formatCurrency, formatPercent, parseDecimal, todayIso } from "../../lib/format";
+import { stockFormSchema } from "./stockFormSchema";
+import type { StockFormValues } from "./stockFormSchema";
+import type { StockInput, StockQuote, StockWithMetrics } from "../../types/stock";
+import styles from "./StockForm.module.css";
 
 interface StockFormProps {
   initialData: StockWithMetrics | null;
@@ -14,201 +25,197 @@ interface StockFormProps {
   onSubmit: (data: StockInput) => Promise<void>;
 }
 
-const stockSchema = z.object({
-  ticker: z.string().trim().min(1, "Informe o ticker."),
-  name: z.string().trim().min(1, "Informe o nome da empresa."),
-  quantity: z
-    .number()
-    .positive("A quantidade deve ser maior que zero.")
-    .refine((val) => !isNaN(val), "Informe uma quantidade válida."),
-  buyPrice: z
-    .number()
-    .positive("O preço de compra deve ser maior que zero.")
-    .refine((val) => !isNaN(val), "Informe um preço de compra válido."),
-  currentPrice: z
-    .number()
-    .positive("O preço atual deve ser maior que zero.")
-    .refine((val) => !isNaN(val), "Informe um preço atual válido."),
-  purchaseDate: z.string().min(1, "Informe a data da compra."),
-});
+function toText(value: number | undefined): string {
+  return typeof value === "number" && Number.isFinite(value) ? String(value).replace(".", ",") : "";
+}
 
-type StockFormValues = z.infer<typeof stockSchema>;
-
-function toDefaultValues(stock: StockWithMetrics | null): Partial<StockFormValues> {
-  if (!stock) return { ticker: "", name: "", purchaseDate: "" };
+function toDefaultValues(stock: StockWithMetrics | null): StockFormValues {
   return {
-    ticker: stock.ticker,
-    name: stock.name,
-    quantity: stock.quantity,
-    buyPrice: stock.buyPrice,
-    currentPrice: stock.currentPrice,
-    purchaseDate: stock.purchaseDate,
+    ticker: stock?.ticker ?? "",
+    name: stock?.name ?? "",
+    quantity: toText(stock?.quantity),
+    buyPrice: toText(stock?.buyPrice),
+    currentPrice: stock?.priceSource === "manual" ? toText(stock.currentPrice) : "",
+    purchaseDate: stock?.purchaseDate ?? "",
   };
 }
 
+const FIELD_NAMES = ["ticker", "name", "quantity", "buyPrice", "currentPrice", "purchaseDate"] as const;
+
 export function StockForm({ initialData, onCancel, onSubmit }: StockFormProps) {
-  const [isSubmitting, setIsSubmitting] = useState(false);
   const isEditing = initialData !== null;
+  const tickerRef = useRef<HTMLInputElement | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [quote, setQuote] = useState<StockQuote | null>(null);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [isQuoting, setIsQuoting] = useState(false);
 
   const {
     register,
     handleSubmit,
     control,
-    formState: { errors },
+    setValue,
+    getValues,
+    setError,
+    formState: { errors, isSubmitting },
   } = useForm<StockFormValues>({
-    resolver: zodResolver(stockSchema),
+    resolver: zodResolver(stockFormSchema),
     defaultValues: toDefaultValues(initialData),
+    mode: "onTouched",
   });
 
-  async function onValidSubmit(values: StockFormValues) {
-    setIsSubmitting(true);
+  const tickerField = register("ticker");
+
+  async function lookupQuote() {
+    const ticker = getValues("ticker").trim().toUpperCase();
+    setQuote(null);
+    setQuoteError(null);
+    if (!ticker) {
+      setError("ticker", { message: "Informe o ticker para buscar a cotação." });
+      return;
+    }
+    setIsQuoting(true);
+    try {
+      const result = await marketService.getQuote(ticker);
+      setQuote(result);
+      setValue("ticker", ticker);
+      setValue("name", result.name, { shouldValidate: true });
+      setValue("currentPrice", toText(result.currentPrice), { shouldValidate: true });
+    } catch (error) {
+      setQuoteError(getErrorMessage(error, "Cotação indisponível no momento."));
+    } finally {
+      setIsQuoting(false);
+    }
+  }
+
+  async function onValid(values: StockFormValues) {
+    setFormError(null);
+    const currentPrice = values.currentPrice ? parseDecimal(values.currentPrice) : undefined;
     try {
       await onSubmit({
         ticker: values.ticker.trim().toUpperCase(),
-        name: values.name.trim(),
-        quantity: values.quantity,
-        buyPrice: values.buyPrice,
-        currentPrice: values.currentPrice,
+        name: values.name.trim() || values.ticker.trim().toUpperCase(),
+        quantity: parseDecimal(values.quantity),
+        buyPrice: parseDecimal(values.buyPrice),
+        currentPrice,
         purchaseDate: values.purchaseDate,
       });
-    } finally {
-      setIsSubmitting(false);
+    } catch (error) {
+      if (error instanceof ApiError && Object.keys(error.fieldErrors).length > 0) {
+        for (const name of FIELD_NAMES) {
+          const message = error.fieldErrors[name];
+          if (message) setError(name, { message });
+        }
+      }
+      setFormError(getErrorMessage(error, "Não foi possível salvar a ação."));
     }
   }
 
   return (
-    <div className={styles.overlay} onClick={onCancel}>
-      <div
-        className={styles.modal}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="stock-form-title"
-      >
-        <div className={styles.header}>
-          <div className={styles.title} id="stock-form-title">
-            {isEditing ? "Editar ação" : "Nova ação"}
-          </div>
-          <button className={styles.closeButton} onClick={onCancel} aria-label="Fechar">
-            ×
-          </button>
+    <Modal
+      isOpen
+      onClose={onCancel}
+      title={isEditing ? `Editar ${initialData.ticker}` : "Nova ação"}
+      description="O preço atual é buscado automaticamente pela cotação do mercado."
+      dismissible={!isSubmitting}
+      initialFocusRef={tickerRef}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onCancel} disabled={isSubmitting}>
+            Cancelar
+          </Button>
+          <Button variant="primary" type="submit" form="stock-form" isLoading={isSubmitting} loadingText="Salvando...">
+            {isEditing ? "Salvar alterações" : "Adicionar à carteira"}
+          </Button>
+        </>
+      }
+    >
+      <form id="stock-form" className={styles.form} onSubmit={handleSubmit(onValid)} noValidate>
+        {formError && <InlineAlert>{formError}</InlineAlert>}
+
+        <div className={styles.tickerRow}>
+          <Field label="Ticker" error={errors.ticker?.message} hint="Código na B3, ex.: PETR4, VALE3, BOVA11">
+            <input
+              className={`${inputClassName} ${styles.tickerInput}`}
+              placeholder="PETR4"
+              autoComplete="off"
+              autoCapitalize="characters"
+              spellCheck={false}
+              maxLength={12}
+              {...tickerField}
+              ref={(element: HTMLInputElement | null) => {
+                tickerField.ref(element);
+                tickerRef.current = element;
+              }}
+              onBlur={(event) => {
+                event.target.value = event.target.value.trim().toUpperCase();
+                void tickerField.onBlur(event);
+              }}
+            />
+          </Field>
+          <Button
+            className={styles.quoteButton}
+            icon={<Search size={16} />}
+            onClick={lookupQuote}
+            isLoading={isQuoting}
+            loadingText="Buscando..."
+          >
+            Buscar cotação
+          </Button>
         </div>
 
-        <form onSubmit={handleSubmit(onValidSubmit)} noValidate>
-          <div className={styles.grid}>
-            <div className={styles.field}>
-              <label className={styles.label} htmlFor="ticker">
-                Ticker
-              </label>
-              <input
-                id="ticker"
-                className={`${styles.input} ${errors.ticker ? styles.inputError : ""}`}
-                placeholder="Ex: PETR4"
-                aria-invalid={Boolean(errors.ticker)}
-                {...register("ticker")}
-              />
-              {errors.ticker && <span className={styles.errorMessage}>{errors.ticker.message}</span>}
-            </div>
+        {quote && (
+          <InlineAlert tone="success">
+            {quote.name}: {formatCurrency(quote.currentPrice)} ({formatPercent(quote.changePercent * 100)} no dia)
+          </InlineAlert>
+        )}
+        {quoteError && <InlineAlert tone="warning">{quoteError} Você pode informar o preço atual manualmente.</InlineAlert>}
 
-            <div className={styles.field}>
-              <label className={styles.label} htmlFor="quantity">
-                Quantidade
-              </label>
-              <input
-                id="quantity"
-                type="number"
-                min="0"
-                step="0.01"
-                className={`${styles.input} ${errors.quantity ? styles.inputError : ""}`}
-                placeholder="Ex: 100"
-                aria-invalid={Boolean(errors.quantity)}
-                {...register("quantity", { valueAsNumber: true })}
-              />
-              {errors.quantity && <span className={styles.errorMessage}>{errors.quantity.message}</span>}
-            </div>
-          </div>
+        <Field label="Nome da empresa" error={errors.name?.message} hint="Opcional — preenchido pela cotação">
+          <input className={inputClassName} placeholder="Petróleo Brasileiro S.A." autoComplete="off" {...register("name")} />
+        </Field>
 
-          <div className={`${styles.field} ${styles.fullWidth}`}>
-            <label className={styles.label} htmlFor="name">
-              Nome da empresa
-            </label>
-            <input
-              id="name"
-              className={`${styles.input} ${errors.name ? styles.inputError : ""}`}
-              placeholder="Ex: Petrobras"
-              aria-invalid={Boolean(errors.name)}
-              {...register("name")}
-            />
-            {errors.name && <span className={styles.errorMessage}>{errors.name.message}</span>}
-          </div>
+        <div className={styles.grid}>
+          <Field label="Quantidade" error={errors.quantity?.message}>
+            <input className={inputClassName} inputMode="decimal" placeholder="100" autoComplete="off" {...register("quantity")} />
+          </Field>
+          <Field label="Preço de compra (R$)" error={errors.buyPrice?.message}>
+            <input className={inputClassName} inputMode="decimal" placeholder="35,50" autoComplete="off" {...register("buyPrice")} />
+          </Field>
+        </div>
 
-          <div className={styles.grid}>
-            <div className={styles.field}>
-              <label className={styles.label} htmlFor="buyPrice">
-                Preço de compra (R$)
-              </label>
-              <input
-                id="buyPrice"
-                type="number"
-                min="0"
-                step="0.01"
-                className={`${styles.input} ${errors.buyPrice ? styles.inputError : ""}`}
-                placeholder="Ex: 28.50"
-                aria-invalid={Boolean(errors.buyPrice)}
-                {...register("buyPrice", { valueAsNumber: true })}
-              />
-              {errors.buyPrice && <span className={styles.errorMessage}>{errors.buyPrice.message}</span>}
-            </div>
-
-            <div className={styles.field}>
-              <label className={styles.label} htmlFor="currentPrice">
-                Preço atual (R$)
-              </label>
-              <input
-                id="currentPrice"
-                type="number"
-                min="0"
-                step="0.01"
-                className={`${styles.input} ${errors.currentPrice ? styles.inputError : ""}`}
-                placeholder="Ex: 35.20"
-                aria-invalid={Boolean(errors.currentPrice)}
-                {...register("currentPrice", { valueAsNumber: true })}
-              />
-              {errors.currentPrice && (
-                <span className={styles.errorMessage}>{errors.currentPrice.message}</span>
-              )}
-            </div>
-          </div>
-
-          <div className={`${styles.field} ${styles.fullWidth}`}>
-            <label className={styles.label}>Data da compra</label>
+        <div className={styles.grid}>
+          <Field id="stock-purchase-date" label="Data da compra" error={errors.purchaseDate?.message}>
             <Controller
               name="purchaseDate"
               control={control}
               render={({ field }) => (
                 <DateField
-                  value={field.value ?? ""}
-                  onChange={field.onChange}
-                  error={errors.purchaseDate?.message}
-                  placeholder="Selecione a data da compra"
+                  id="stock-purchase-date"
+                  aria-invalid={errors.purchaseDate ? true : undefined}
+                  aria-describedby={errors.purchaseDate ? "stock-purchase-date-error" : undefined}
+                  value={field.value}
+                  onChange={(value) => {
+                    field.onChange(value);
+                    field.onBlur();
+                  }}
+                  max={todayIso()}
+                  allowClear={false}
+                  placeholder="DD/MM/AAAA"
+                  modalTitle="Data da compra"
                 />
               )}
             />
-            {errors.purchaseDate && (
-              <span className={styles.errorMessage}>{errors.purchaseDate.message}</span>
-            )}
-          </div>
-
-          <div className={styles.footer}>
-            <button type="button" className={styles.cancelButton} onClick={onCancel}>
-              Cancelar
-            </button>
-            <button type="submit" className={styles.submitButton} disabled={isSubmitting}>
-              {isSubmitting ? "Salvando..." : isEditing ? "Salvar alterações" : "Cadastrar ação"}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+          </Field>
+          <Field
+            label="Preço atual (R$)"
+            error={errors.currentPrice?.message}
+            hint="Usado só se a cotação online estiver indisponível"
+          >
+            <input className={inputClassName} inputMode="decimal" placeholder="Automático" autoComplete="off" {...register("currentPrice")} />
+          </Field>
+        </div>
+      </form>
+    </Modal>
   );
 }

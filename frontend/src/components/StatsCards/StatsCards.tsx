@@ -1,73 +1,107 @@
-// Mesma ideia da versão anterior (3 cartões com os números principais),
-// mas agora com um ícone em cada cartão e os números "subindo" do zero
-// até o valor final assim que a tela carrega (animação de count-up),
-// usando o hook "useCountUp".
+// frontend/src/components/StatsCards/StatsCards.tsx
+// Indicadores principais. Os números animam do valor anterior ao novo
+// quando a carteira é atualizada.
 
-import { Wallet, TrendingUp, TrendingDown, PiggyBank } from "lucide-react";
-import styles from "./StatsCards.module.css";
+import type { ReactNode } from "react";
+import { Activity, PiggyBank, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { useCountUp } from "../../hooks/useCountUp";
+import { formatCurrency, formatPercent, formatSignedCurrency } from "../../lib/format";
+import type { PortfolioTotals } from "../../lib/portfolio";
+import { Skeleton, cx } from "../ui";
+import styles from "./StatsCards.module.css";
 
 interface StatsCardsProps {
-  investedValue: number;
-  currentValue: number;
-  profitLoss: number;
-  profitLossPercent: number;
-  stockCount: number;
+  totals: PortfolioTotals;
+  positionsCount: number;
+  isLoading?: boolean;
 }
 
-function formatCurrency(value: number): string {
-  return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+interface StatProps {
+  icon: ReactNode;
+  label: string;
+  value: number;
+  format: (value: number) => string;
+  hint: ReactNode;
+  tone?: "positive" | "negative" | "neutral";
+  index: number;
+  isLoading?: boolean;
 }
 
-export function StatsCards({
-  investedValue,
-  currentValue,
-  profitLoss,
-  profitLossPercent,
-  stockCount,
-}: StatsCardsProps) {
-  const isPositive = profitLoss >= 0;
+function Stat({ icon, label, value, format, hint, tone = "neutral", index, isLoading }: StatProps) {
+  const animated = useCountUp(value);
+  return (
+    <article className={styles.card} style={{ animationDelay: `${index * 70}ms` }}>
+      <div className={styles.top}>
+        <span className={styles.label}>{label}</span>
+        <span className={cx(styles.iconBadge, tone !== "neutral" && styles[tone])} aria-hidden="true">
+          {icon}
+        </span>
+      </div>
+      {isLoading ? (
+        <>
+          <Skeleton height={28} width="70%" className={styles.skeletonValue} />
+          <Skeleton height={12} width="45%" />
+        </>
+      ) : (
+        <>
+          <p className={cx(styles.value, tone !== "neutral" && styles[tone])} aria-label={`${label}: ${format(value)}`}>
+            {format(animated)}
+          </p>
+          <p className={cx(styles.hint, tone !== "neutral" && styles[tone])}>{hint}</p>
+        </>
+      )}
+    </article>
+  );
+}
 
-  // Cada número é animado de forma independente
-  const animatedInvested = useCountUp(investedValue);
-  const animatedCurrent = useCountUp(currentValue);
-  const animatedProfit = useCountUp(profitLoss);
+export function StatsCards({ totals, positionsCount, isLoading = false }: StatsCardsProps) {
+  const resultTone = totals.profitLoss > 0 ? "positive" : totals.profitLoss < 0 ? "negative" : "neutral";
+  const dayTone = totals.dayChange === null || totals.dayChange === 0 ? "neutral" : totals.dayChange > 0 ? "positive" : "negative";
+  const dayPercent =
+    totals.dayChange !== null && totals.currentValue - totals.dayChange > 0
+      ? (totals.dayChange / (totals.currentValue - totals.dayChange)) * 100
+      : 0;
 
   return (
     <div className={styles.grid}>
-      <div className={styles.card}>
-        <div className={styles.iconBadge}>
-          <PiggyBank size={18} />
-        </div>
-        <div className={styles.label}>Valor investido</div>
-        <div className={styles.value}>{formatCurrency(animatedInvested)}</div>
-        <div className={styles.hint}>
-          {stockCount} {stockCount === 1 ? "ativo" : "ativos"} na carteira
-        </div>
-      </div>
-
-      <div className={styles.card}>
-        <div className={styles.iconBadge}>
-          <Wallet size={18} />
-        </div>
-        <div className={styles.label}>Patrimônio atual</div>
-        <div className={styles.value}>{formatCurrency(animatedCurrent)}</div>
-        <div className={styles.hint}>Valor de mercado hoje</div>
-      </div>
-
-      <div className={styles.card}>
-        <div className={`${styles.iconBadge} ${isPositive ? styles.iconPositive : styles.iconNegative}`}>
-          {isPositive ? <TrendingUp size={18} /> : <TrendingDown size={18} />}
-        </div>
-        <div className={styles.label}>Resultado consolidado</div>
-        <div className={`${styles.value} ${isPositive ? styles.positive : styles.negative}`}>
-          {formatCurrency(animatedProfit)}
-        </div>
-        <div className={`${styles.hint} ${isPositive ? styles.positive : styles.negative}`}>
-          {isPositive ? "+" : ""}
-          {profitLossPercent.toFixed(2)}%
-        </div>
-      </div>
+      <Stat
+        index={0}
+        isLoading={isLoading}
+        icon={<Wallet size={18} />}
+        label="Patrimônio atual"
+        value={totals.currentValue}
+        format={formatCurrency}
+        hint={`${positionsCount} ${positionsCount === 1 ? "ativo" : "ativos"} na carteira`}
+      />
+      <Stat
+        index={1}
+        isLoading={isLoading}
+        icon={<PiggyBank size={18} />}
+        label="Valor investido"
+        value={totals.investedValue}
+        format={formatCurrency}
+        hint="Soma dos preços de compra"
+      />
+      <Stat
+        index={2}
+        isLoading={isLoading}
+        icon={resultTone === "negative" ? <TrendingDown size={18} /> : <TrendingUp size={18} />}
+        label="Resultado"
+        value={totals.profitLoss}
+        format={formatSignedCurrency}
+        hint={`${formatPercent(totals.profitLossPercent)} sobre o investido`}
+        tone={resultTone}
+      />
+      <Stat
+        index={3}
+        isLoading={isLoading}
+        icon={<Activity size={18} />}
+        label="Variação do dia"
+        value={totals.dayChange ?? 0}
+        format={totals.dayChange === null ? () => "—" : formatSignedCurrency}
+        hint={totals.dayChange === null ? "Disponível após atualizar as cotações" : `${formatPercent(dayPercent)} desde o último fechamento`}
+        tone={dayTone}
+      />
     </div>
   );
 }

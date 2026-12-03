@@ -17,10 +17,7 @@ export interface RegisterInput {
   password: string;
 }
 
-// Classe de erro personalizada para autenticação
-export class AuthError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "AuthError";
-  }
+export interface AuthResponse {
+  user: User;
+  token: string;
 }

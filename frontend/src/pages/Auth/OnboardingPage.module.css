@@ -1,119 +1,136 @@
-/* frontend/src/pages/Auth/OnboardingPage.module.css */
-
-.container {
+.screen {
   min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: var(--space-5) var(--space-4);
+  background-image: radial-gradient(circle at 50% 20%, rgba(212, 175, 55, 0.1), transparent 50%);
+}
+
+.card {
+  width: 100%;
+  max-width: 520px;
+  padding: var(--space-6) var(--space-5);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-subtle);
+  background: linear-gradient(165deg, var(--bg-elevated), var(--bg-surface));
+  box-shadow: var(--shadow-pop);
+  animation: atlas-fade-up 520ms var(--ease-out) both;
+}
+
+@media (min-width: 560px) {
+  .card {
+    padding: var(--space-7) var(--space-8);
+  }
+}
+
+.top {
   display: flex;
   align-items: center;
-  justify-content: center;
-  background: var(--bg-base);
-  background-image: radial-gradient(circle at 50% 40%, rgba(212, 175, 55, 0.05), transparent 55%);
-  padding: 20px;
-  position: relative;
+  justify-content: space-between;
+  margin-bottom: var(--space-6);
 }
 
-.skipButton {
-  position: absolute;
-  top: 24px;
-  right: 24px;
+.skip {
+  padding: var(--space-2) var(--space-3);
   border: none;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-secondary);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  padding: 8px 16px;
-  border-radius: var(--radius-sm);
-  transition: color 0.2s;
+  font-weight: 600;
 }
 
-.skipButton:hover {
+.skip:hover {
+  background: var(--bg-surface-hover);
   color: var(--text-primary);
 }
 
-.content {
-  max-width: 480px;
-  width: 100%;
+.greeting {
   text-align: center;
-  padding: 40px 20px;
+  color: var(--gold-400);
+  font-weight: 600;
+  margin-bottom: var(--space-3);
 }
 
-.iconWrapper {
-  width: 96px;
-  height: 96px;
-  margin: 0 auto 32px;
-  border-radius: 24px;
-  background: linear-gradient(160deg, var(--bg-elevated), var(--bg-surface));
-  border: 1px solid var(--border-strong);
+.slide {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
+  text-align: center;
+  gap: var(--space-3);
+  min-height: 230px;
+}
+
+.fromRight {
+  animation: from-right 420ms var(--ease-out) both;
+}
+
+.fromLeft {
+  animation: from-left 420ms var(--ease-out) both;
+}
+
+.iconRing {
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  margin-bottom: var(--space-3);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(212, 175, 55, 0.18), rgba(212, 175, 55, 0.04));
+  border: 1px solid rgba(212, 175, 55, 0.35);
   color: var(--gold-400);
-  box-shadow: var(--shadow-gold);
+  box-shadow: 0 0 0 10px rgba(212, 175, 55, 0.04);
 }
 
 .title {
-  font-family: var(--font-display);
-  font-size: 24px;
+  font-size: var(--text-2xl);
   font-weight: 700;
-  color: var(--text-primary);
-  margin-bottom: 12px;
 }
 
 .description {
-  font-size: 16px;
+  max-width: 40ch;
   color: var(--text-secondary);
-  line-height: 1.6;
-  margin-bottom: 32px;
-  max-width: 400px;
-  margin-left: auto;
-  margin-right: auto;
+  font-size: var(--text-md);
 }
 
 .dots {
   display: flex;
   justify-content: center;
-  gap: 8px;
-  margin-bottom: 32px;
+  gap: var(--space-2);
+  margin: var(--space-5) 0;
 }
 
 .dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  border: none;
-  background: var(--border-subtle);
-  cursor: pointer;
-  transition: background 0.3s, transform 0.2s;
+  width: 8px;
+  height: 8px;
   padding: 0;
-}
-
-.dot:hover {
-  transform: scale(1.2);
+  border: none;
+  border-radius: var(--radius-pill);
+  background: rgba(148, 163, 184, 0.3);
+  transition: width var(--dur-base) var(--ease-out), background-color var(--dur-base);
 }
 
 .dotActive {
-  background: var(--gold-400);
-  width: 28px;
-  border-radius: 5px;
+  width: 26px;
+  background: var(--gold-500);
 }
 
-.nextButton {
-  border: none;
-  background: linear-gradient(135deg, var(--gold-400), var(--gold-600));
-  color: #1a1404;
-  font-weight: 700;
-  font-size: 16px;
-  padding: 14px 40px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: filter 0.2s, transform 0.15s;
-  box-shadow: var(--shadow-gold);
+.actions {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
 }
 
-.nextButton:hover {
-  filter: brightness(1.05);
+@keyframes from-right {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
 }
 
-.nextButton:active {
-  transform: scale(0.97);
+@keyframes from-left {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
 }

@@ -1,0 +1,91 @@
+.note {
+  margin-top: var(--space-5);
+}
+
+.previewHeader {
+  padding: var(--space-5) var(--space-5) 0;
+}
+
+@media (min-width: 720px) {
+  .previewHeader {
+    padding: var(--space-6) var(--space-6) 0;
+  }
+}
+
+.padded {
+  padding: 0 var(--space-6) var(--space-6);
+}
+
+.tableWrapper {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.table {
+  width: 100%;
+  min-width: 880px;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.table th:first-child,
+.table td:first-child {
+  padding-left: var(--space-6);
+}
+
+.table th:last-child,
+.table td:last-child {
+  padding-right: var(--space-6);
+}
+
+.table thead th {
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.table tbody tr:hover {
+  background: rgba(22, 38, 59, 0.5);
+}
+
+.table tfoot th,
+.table tfoot td {
+  border-bottom: none;
+  background: var(--bg-inset);
+  font-weight: 700;
+}
+
+.numeric {
+  text-align: right !important;
+}
+
+.ticker {
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: var(--gold-400);
+}
+
+.name {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-secondary);
+}
+
+.percent {
+  display: block;
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  opacity: 0.85;
+}

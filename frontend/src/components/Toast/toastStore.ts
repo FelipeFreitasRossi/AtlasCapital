@@ -1,22 +1,25 @@
-// Um "store" bem simples para os toasts (avisos rápidos tipo "Ação
-// salva com sucesso!"). Não usamos Context API nem biblioteca externa
-// aqui de propósito: como qualquer parte do app pode precisar
-// disparar um toast (o formulário, o botão de apagar, etc.), é mais
-// simples ter uma "caixinha global" com a lista de toasts atuais, e
-// qualquer componente pode chamar "pushToast(...)" para adicionar um
-// novo. O componente <ToastStack /> (renderizado uma única vez, no
-// AppShell) fica "escutando" essa caixinha e desenha os toasts na tela.
+// frontend/src/components/Toast/toastStore.ts
+// "Caixinha" global de avisos rápidos. Qualquer parte do app chama
+// pushToast(...) e o <ToastStack /> desenha.
+
+export type ToastTone = "success" | "error" | "info" | "warning";
 
 export interface ToastItem {
   id: string;
   message: string;
-  tone: "success" | "error" | "info";
+  tone: ToastTone;
+  title?: string;
 }
 
 type Listener = (toasts: ToastItem[]) => void;
 
+const MAX_VISIBLE = 4;
+// Erros ficam mais tempo na tela: dá tempo de ler a causa.
+const DURATION_MS: Record<ToastTone, number> = { success: 3600, info: 4200, warning: 6000, error: 7000 };
+
 let toasts: ToastItem[] = [];
 const listeners = new Set<Listener>();
+const timers = new Map<string, number>();
 
 function emit() {
   listeners.forEach((listener) => listener(toasts));
@@ -25,19 +28,36 @@ function emit() {
 export function subscribeToasts(listener: Listener): () => void {
   listeners.add(listener);
   listener(toasts);
-  return () => listeners.delete(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }
 
-export function pushToast(message: string, tone: ToastItem["tone"] = "success") {
-  const id = Date.now().toString() + Math.random().toString(36).slice(2, 6);
-  toasts = [...toasts, { id, message, tone }];
-  emit();
+export function pushToast(message: string, tone: ToastTone = "success", title?: string): string {
+  // Não empilha o mesmo aviso repetido (ex.: vários cliques seguidos)
+  const duplicate = toasts.find((toast) => toast.message === message && toast.tone === tone);
+  if (duplicate) {
+    scheduleDismiss(duplicate.id, tone);
+    return duplicate.id;
+  }
 
-  // Cada toast some sozinho depois de alguns segundos
-  setTimeout(() => dismissToast(id), 3200);
+  const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  toasts = [...toasts, { id, message, tone, title }].slice(-MAX_VISIBLE);
+  emit();
+  scheduleDismiss(id, tone);
+  return id;
+}
+
+function scheduleDismiss(id: string, tone: ToastTone) {
+  const existing = timers.get(id);
+  if (existing) window.clearTimeout(existing);
+  timers.set(id, window.setTimeout(() => dismissToast(id), DURATION_MS[tone]));
 }
 
 export function dismissToast(id: string) {
+  const timer = timers.get(id);
+  if (timer) window.clearTimeout(timer);
+  timers.delete(id);
   toasts = toasts.filter((toast) => toast.id !== id);
   emit();
 }

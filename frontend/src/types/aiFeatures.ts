@@ -1,13 +1,10 @@
 // frontend/src/types/aiFeatures.ts
-// Estes tipos espelham, campo a campo, os modelos Pydantic definidos
-// em backend-python/app/models/schemas.py. Mantê-los sincronizados ajuda a
-// pegar erros de integração em tempo de compilação (TypeScript) em vez de só em tempo de execução.
+// Espelham, campo a campo, os modelos Pydantic de
+// backend-python/app/models/schemas.py.
 
 import type { Stock } from "./stock";
 
-// ---------------------------------------------------------------------
-// 1) Previsão de preço
-// ---------------------------------------------------------------------
+// 1) Previsão de preço ---------------------------------------------------------
 export type HorizonDays = 7 | 30 | 90;
 
 export interface PricePoint {
@@ -22,6 +19,19 @@ export interface ForecastPoint {
   upperBound: number;
 }
 
+export interface ForecastStats {
+  lastClose: number;
+  lastDate: string;
+  finalPredicted: number;
+  changePercent: number;
+  slopePerDay: number;
+  rSquared: number;
+  sampleSize: number;
+  confidenceLevel: number;
+}
+
+export type Trend = "alta" | "queda" | "estável";
+
 export interface ForecastResponse {
   ticker: string;
   horizonDays: number;
@@ -29,12 +39,11 @@ export interface ForecastResponse {
   generatedAt: string;
   historical: PricePoint[];
   forecast: ForecastPoint[];
-  trend: "alta" | "queda" | "estável";
+  trend: Trend;
+  stats: ForecastStats;
 }
 
-// ---------------------------------------------------------------------
-// 2) Diversificação
-// ---------------------------------------------------------------------
+// 2) Diversificação ------------------------------------------------------------
 export interface SectorBreakdownItem {
   sector: string;
   value: number;
@@ -47,12 +56,11 @@ export interface DiversificationResponse {
   sectorBreakdown: SectorBreakdownItem[];
   concentrationRisk: ConcentrationRisk;
   topSector: string | null;
+  unclassifiedPercent: number;
   suggestions: string[];
 }
 
-// ---------------------------------------------------------------------
-// 3) Simulação "E se"
-// ---------------------------------------------------------------------
+// 3) Simulação "E se" -----------------------------------------------------------
 export interface SimulationRequest {
   stocks: Stock[];
   action: "buy" | "sell";
@@ -81,9 +89,7 @@ export interface SimulationResponse {
   warning: string | null;
 }
 
-// ---------------------------------------------------------------------
-// 4) Alertas
-// ---------------------------------------------------------------------
+// 4) Alertas -------------------------------------------------------------------
 export type AlertType = "price_drop_percent" | "price_target_above" | "price_target_below" | "portfolio_value_above";
 
 export interface AlertCreateInput {
@@ -94,8 +100,13 @@ export interface AlertCreateInput {
   thresholdValue?: number;
 }
 
-export interface AlertOut extends AlertCreateInput {
+export interface AlertOut {
   id: string;
+  type: AlertType;
+  ticker?: string | null;
+  thresholdPercent?: number | null;
+  thresholdPrice?: number | null;
+  thresholdValue?: number | null;
   createdAt: string;
   triggered: boolean;
   triggeredAt?: string | null;

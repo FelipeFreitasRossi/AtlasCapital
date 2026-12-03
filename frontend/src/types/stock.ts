@@ -1,6 +1,5 @@
-// Este arquivo define o "formato" dos dados de uma Ação.
-// Em TypeScript, uma "interface" é como uma ficha de cadastro:
-// ela diz quais campos existem e de que tipo eles são.
+// frontend/src/types/stock.ts
+// Formato de uma ação como a API Node devolve (ver backend-node/src/models/Stock.ts).
 
 export interface Stock {
   id: string;
@@ -8,20 +7,58 @@ export interface Stock {
   name: string; // Ex: Petrobras
   quantity: number;
   buyPrice: number; // preço pago por ação
-  currentPrice: number; // preço atual da ação no mercado
-  purchaseDate: string; // formato "AAAA-MM-DD"
+  currentPrice: number; // última cotação conhecida
+  purchaseDate: string; // "AAAA-MM-DD"
+  lastUpdated?: string;
+  previousClose?: number;
+  /** Variação do dia em FRAÇÃO (0.0123 = +1,23%) */
+  changePercent?: number;
+  priceSource?: "market" | "manual";
+  createdAt?: string;
+  updatedAt?: string;
 }
 
-// Quando vamos CRIAR uma ação nova, ainda não temos o "id"
-// (quem gera o id é o backend). Por isso criamos um tipo derivado
-// que é igual ao Stock, mas sem o campo "id".
-export type StockInput = Omit<Stock, "id">;
+/** Dados enviados ao criar/editar. `currentPrice` só é usado se não houver cotação online. */
+export interface StockInput {
+  ticker: string;
+  name: string;
+  quantity: number;
+  buyPrice: number;
+  currentPrice?: number;
+  purchaseDate: string;
+}
 
-// Esse tipo representa os números já calculados de uma ação,
-// como o lucro/prejuízo em reais e em porcentagem.
 export interface StockWithMetrics extends Stock {
-  investedValue: number; // quanto foi investido (quantidade x preço de compra)
-  currentValue: number; // quanto vale hoje (quantidade x preço atual)
-  profitLoss: number; // lucro ou prejuízo em R$
-  profitLossPercent: number; // lucro ou prejuízo em %
+  investedValue: number; // quantidade x preço de compra
+  currentValue: number; // quantidade x preço atual
+  profitLoss: number; // em R$
+  profitLossPercent: number; // em %
+}
+
+export interface StockQuote {
+  ticker: string;
+  symbol: string;
+  name: string;
+  currency: string | null;
+  currentPrice: number;
+  previousClose: number;
+  change: number;
+  changePercent: number;
+  marketTime: string | null;
+}
+
+export type HistoryRange = "3mo" | "6mo" | "1y" | "2y";
+
+export interface PriceHistory {
+  ticker: string;
+  symbol: string;
+  currency: string | null;
+  range: HistoryRange;
+  points: { date: string; close: number }[];
+}
+
+export interface RefreshResult {
+  updated: string[];
+  failed: string[];
+  message: string;
 }
