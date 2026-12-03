@@ -1,99 +1,82 @@
 """
-Endpoints de Alertas e Notificações.
+Endpoints de alertas. Todos exigem o token emitido pelo backend Node e só
+enxergam os alertas do próprio usuário.
+
+O antigo agendador (APScheduler) foi removido: ele reavaliava a cada 30s o
+ÚLTIMO retrato enviado por QUALQUER usuário — misturando carteiras de
+pessoas diferentes — e, como os preços daquele retrato não mudavam, não
+acrescentava nada. A verificação acontece quando o app envia a carteira com
+as cotações mais recentes (POST /api/alerts/check).
 """
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 
-from app.alerts_store import create_alert, delete_alert, read_alerts, write_alerts
+from app.alerts_logic import evaluate
+from app.alerts_store import AlertLimitError, AlertStore, DuplicateAlertError
+from app.config import settings
+from app.dependencies import get_current_user_id
 from app.models import AlertCheckRequest, AlertCheckResponse, AlertCreate, AlertOut, now_iso
 
 router = APIRouter(prefix="/api/alerts", tags=["alerts"])
 
-_latest_snapshot: AlertCheckRequest | None = None
+
+def get_store() -> AlertStore:
+    return AlertStore(settings.ALERTS_DATA_FILE)
 
 
 @router.get("", response_model=list[AlertOut])
-def list_alerts() -> list[AlertOut]:
-    return read_alerts()
+def list_alerts(user_id: str = Depends(get_current_user_id), store: AlertStore = Depends(get_store)):
+    return store.list_for_user(user_id)
 
 
-@router.post("", response_model=AlertOut, status_code=201)
-def add_alert(payload: AlertCreate) -> AlertOut:
-    if payload.type in ("price_drop_percent", "price_target_above", "price_target_below") and not payload.ticker:
-        raise HTTPException(status_code=400, detail="Este tipo de alerta exige um ticker.")
-    if payload.type == "price_drop_percent" and not payload.thresholdPercent:
-        raise HTTPException(status_code=400, detail="Informe o percentual de queda.")
-    if payload.type in ("price_target_above", "price_target_below") and not payload.thresholdPrice:
-        raise HTTPException(status_code=400, detail="Informe o preço alvo.")
-    if payload.type == "portfolio_value_above" and not payload.thresholdValue:
-        raise HTTPException(status_code=400, detail="Informe o valor de patrimônio alvo.")
-    return create_alert(payload)
+@router.post("", response_model=AlertOut, status_code=status.HTTP_201_CREATED)
+def add_alert(
+    payload: AlertCreate,
+    user_id: str = Depends(get_current_user_id),
+    store: AlertStore = Depends(get_store),
+):
+    try:
+        return store.create(user_id, payload)
+    except DuplicateAlertError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except AlertLimitError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
 
 
-@router.delete("/{alert_id}", status_code=204)
-def remove_alert(alert_id: str) -> None:
-    if not delete_alert(alert_id):
+@router.delete("/{alert_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_alert(
+    alert_id: str,
+    user_id: str = Depends(get_current_user_id),
+    store: AlertStore = Depends(get_store),
+):
+    if not store.delete(user_id, alert_id):
         raise HTTPException(status_code=404, detail="Alerta não encontrado.")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-def evaluate_alerts(snapshot: AlertCheckRequest) -> list[AlertOut]:
-    alerts = read_alerts()
-    newly_triggered: list[AlertOut] = []
-    stocks_by_ticker = {stock.ticker.upper(): stock for stock in snapshot.stocks}
-
-    for alert in alerts:
-        if alert.triggered:
-            continue
-        is_triggered = False
-        message = None
-
-        if alert.type == "price_drop_percent" and alert.ticker:
-            stock = stocks_by_ticker.get(alert.ticker.upper())
-            if stock and stock.buyPrice > 0:
-                percent_change = (stock.currentPrice - stock.buyPrice) / stock.buyPrice * 100
-                if percent_change <= -(alert.thresholdPercent or 0):
-                    is_triggered = True
-                    message = f"{alert.ticker} caiu {abs(percent_change):.1f}% em relação ao preço de compra."
-
-        elif alert.type == "price_target_above" and alert.ticker:
-            stock = stocks_by_ticker.get(alert.ticker.upper())
-            if stock and stock.currentPrice >= (alert.thresholdPrice or float("inf")):
-                is_triggered = True
-                message = f"{alert.ticker} atingiu R$ {stock.currentPrice:.2f}, acima do alvo de R$ {alert.thresholdPrice:.2f}."
-
-        elif alert.type == "price_target_below" and alert.ticker:
-            stock = stocks_by_ticker.get(alert.ticker.upper())
-            if stock and stock.currentPrice <= (alert.thresholdPrice or float("-inf")):
-                is_triggered = True
-                message = f"{alert.ticker} caiu para R$ {stock.currentPrice:.2f}, abaixo do alvo de R$ {alert.thresholdPrice:.2f}."
-
-        elif alert.type == "portfolio_value_above":
-            if snapshot.totalPortfolioValue >= (alert.thresholdValue or float("inf")):
-                is_triggered = True
-                message = f"Seu patrimônio atingiu R$ {snapshot.totalPortfolioValue:.2f}."
-
-        if is_triggered:
-            alert.triggered = True
-            alert.triggeredAt = now_iso()
-            alert.message = message
-            newly_triggered.append(alert)
-
-    if newly_triggered:
-        write_alerts(alerts)
-    return newly_triggered
+@router.post("/{alert_id}/reset", response_model=AlertOut)
+def reset_alert(
+    alert_id: str,
+    user_id: str = Depends(get_current_user_id),
+    store: AlertStore = Depends(get_store),
+):
+    alert = store.reset(user_id, alert_id)
+    if alert is None:
+        raise HTTPException(status_code=404, detail="Alerta não encontrado.")
+    return alert
 
 
 @router.post("/check", response_model=AlertCheckResponse)
-def check_alerts(payload: AlertCheckRequest) -> AlertCheckResponse:
-    global _latest_snapshot
-    _latest_snapshot = payload
-    newly_triggered = evaluate_alerts(payload)
+def check_alerts(
+    payload: AlertCheckRequest,
+    user_id: str = Depends(get_current_user_id),
+    store: AlertStore = Depends(get_store),
+):
+    triggered = evaluate(store.list_for_user(user_id), payload)
+    store.mark_triggered(user_id, triggered)
+    all_alerts = store.list_for_user(user_id)
     return AlertCheckResponse(
         checkedAt=now_iso(),
-        newlyTriggered=newly_triggered,
-        allAlerts=read_alerts(),
+        newlyTriggered=[alert for alert in all_alerts if alert.id in triggered],
+        allAlerts=all_alerts,
     )
-
-
-def get_latest_snapshot() -> AlertCheckRequest | None:
-    return _latest_snapshot

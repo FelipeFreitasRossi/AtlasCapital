@@ -1,10 +1,16 @@
 """
-Funções compartilhadas para calcular métricas da carteira e a
-classificação de risco de concentração por setor.
+Métricas da carteira e risco de concentração por setor.
 """
 
+from typing import Literal
+
 from app.models import PortfolioMetrics, SectorBreakdownItem, StockIn
-from app.sectors import classify_sector
+from app.sectors import KNOWN_SECTORS, UNCLASSIFIED, classify_sector
+
+Risk = Literal["baixo", "médio", "alto"]
+
+HIGH_RISK_PERCENT = 45
+MEDIUM_RISK_PERCENT = 28
 
 
 def compute_sector_breakdown(stocks: list[StockIn]) -> list[SectorBreakdownItem]:
@@ -17,25 +23,32 @@ def compute_sector_breakdown(stocks: list[StockIn]) -> list[SectorBreakdownItem]
         totals_by_sector[sector] = totals_by_sector.get(sector, 0.0) + value
         total_value += value
 
-    if total_value == 0:
+    if total_value <= 0:
         return []
 
     breakdown = [
-        SectorBreakdownItem(sector=sector, value=value, percent=round((value / total_value) * 100, 2))
+        SectorBreakdownItem(sector=sector, value=round(value, 2), percent=round(value / total_value * 100, 2))
         for sector, value in totals_by_sector.items()
     ]
-    breakdown.sort(key=lambda item: item.percent, reverse=True)
+    # "Não classificado" vai sempre para o fim, mesmo sendo grande.
+    breakdown.sort(key=lambda item: (item.sector == UNCLASSIFIED, -item.percent))
     return breakdown
 
 
-def classify_concentration_risk(breakdown: list[SectorBreakdownItem]) -> tuple[str, str | None]:
-    if not breakdown:
+def unclassified_percent(breakdown: list[SectorBreakdownItem]) -> float:
+    return next((item.percent for item in breakdown if item.sector == UNCLASSIFIED), 0.0)
+
+
+def classify_concentration_risk(breakdown: list[SectorBreakdownItem]) -> tuple[Risk, str | None]:
+    """Risco medido apenas sobre setores conhecidos (não inventamos setor)."""
+    classified = [item for item in breakdown if item.sector != UNCLASSIFIED]
+    if not classified:
         return "baixo", None
 
-    top = breakdown[0]
-    if top.percent >= 45:
+    top = max(classified, key=lambda item: item.percent)
+    if top.percent >= HIGH_RISK_PERCENT:
         return "alto", top.sector
-    if top.percent >= 28:
+    if top.percent >= MEDIUM_RISK_PERCENT:
         return "médio", top.sector
     return "baixo", top.sector
 
@@ -47,31 +60,40 @@ def build_diversification_suggestions(
         return ["Cadastre ações na sua carteira para receber uma análise de diversificação."]
 
     suggestions: list[str] = []
+    top_percent = next((item.percent for item in breakdown if item.sector == top_sector), 0.0)
 
     if risk == "alto" and top_sector:
         suggestions.append(
-            f"Sua carteira está concentrada em {top_sector} ({breakdown[0].percent:.1f}% do patrimônio). "
-            "Considere reduzir essa exposição para diminuir o risco em caso de um evento específico do setor."
+            f"Sua carteira está concentrada em {top_sector} ({top_percent:.1f}% do patrimônio). "
+            "Reduzir essa exposição diminui o impacto de um evento específico do setor."
         )
     elif risk == "médio" and top_sector:
         suggestions.append(
-            f"O setor de {top_sector} já representa {breakdown[0].percent:.1f}% da carteira. "
+            f"O setor de {top_sector} já representa {top_percent:.1f}% da carteira. "
             "Vale acompanhar para não aumentar ainda mais essa concentração."
         )
-    else:
-        suggestions.append("Sua carteira está razoavelmente distribuída entre os setores atuais.")
+    elif top_sector:
+        suggestions.append("Sua carteira está razoavelmente distribuída entre os setores identificados.")
 
-    covered_sectors = {item.sector for item in breakdown}
-    from app.sectors import KNOWN_SECTORS
+    classified_sectors = {item.sector for item in breakdown if item.sector != UNCLASSIFIED}
+    if len(classified_sectors) == 1:
+        suggestions.append(
+            "Todos os ativos identificados estão em um único setor — diversificar entre setores "
+            "diferentes tende a reduzir o risco geral."
+        )
 
-    all_known_sectors = sorted(set(KNOWN_SECTORS.values()))
-    missing_sectors = [sector for sector in all_known_sectors if sector not in covered_sectors]
-    if missing_sectors:
-        suggestion_sector = missing_sectors[0]
-        suggestions.append(f"Considere aumentar exposição ao setor de {suggestion_sector} para diversificar ainda mais.")
+    missing_sectors = sorted(set(KNOWN_SECTORS.values()) - classified_sectors - {"ETF de Índice"})
+    if classified_sectors and missing_sectors and risk != "baixo":
+        suggestions.append(
+            "Setores ainda sem exposição na carteira: " + ", ".join(missing_sectors[:3]) + "."
+        )
 
-    if len(breakdown) == 1:
-        suggestions.append("Toda a carteira está em um único setor — diversificar entre setores diferentes tende a reduzir o risco geral.")
+    unclassified = unclassified_percent(breakdown)
+    if unclassified > 0:
+        suggestions.append(
+            f"{unclassified:.1f}% do patrimônio está em ativos sem setor identificado na nossa base; "
+            "eles não entram no cálculo de concentração."
+        )
 
     return suggestions
 

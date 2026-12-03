@@ -7,3 +7,7 @@ __pycache__/
 *.log 
 .vscode/ 
 .idea/ 
+.pytest_cache/
+.mypy_cache/
+.venv/
+*.local
