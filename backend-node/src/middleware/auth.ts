@@ -1,27 +1,21 @@
 // backend-node/src/middleware/auth.ts
 
-import { Request, Response, NextFunction } from 'express';
+import type { Request, Response, NextFunction } from 'express';
 import { verifyToken } from '../services/authService';
-
-declare global {
-  namespace Express {
-    interface Request {
-      userId?: string;
-    }
-  }
-}
+import { isValidObjectId } from '../lib/validation';
 
 export function authenticate(req: Request, res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ error: 'Token não fornecido.' });
+    return res.status(401).json({ error: 'Sessão não encontrada. Faça login novamente.', code: 'TOKEN_MISSING' });
   }
-  const token = authHeader.split(' ')[1];
+  const token = authHeader.slice('Bearer '.length).trim();
   try {
-    const decoded = verifyToken(token);
-    req.userId = decoded.userId;
-    next();
-  } catch (error) {
-    return res.status(401).json({ error: 'Token inválido.' });
+    const { userId } = verifyToken(token);
+    if (!isValidObjectId(userId)) throw new Error('Usuário inválido.');
+    req.userId = userId;
+    return next();
+  } catch {
+    return res.status(401).json({ error: 'Sua sessão expirou. Faça login novamente.', code: 'TOKEN_INVALID' });
   }
 }
