@@ -29,7 +29,7 @@ class StockInput(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     ticker: str = Field(min_length=1, max_length=12, pattern=TICKER_PATTERN)
-    name: str = Field(default="", max_length=120)
+    name: str = Field(default="", max_length=200)
     quantity: float = Field(gt=0, le=1_000_000_000)
     buyPrice: float = Field(gt=0, le=10_000_000)
     currentPrice: float = Field(gt=0, le=10_000_000)
@@ -143,7 +143,7 @@ class SimulationRequest(BaseModel):
     stocks: list[StockInput] = Field(max_length=MAX_STOCKS)
     action: Literal["buy", "sell"]
     ticker: str = Field(min_length=1, max_length=12, pattern=TICKER_PATTERN)
-    name: str = Field(default="", max_length=120)
+    name: str = Field(default="", max_length=200)
     quantity: float = Field(gt=0, le=1_000_000_000)
     price: float = Field(gt=0, le=10_000_000)
     currentPrice: Optional[float] = Field(default=None, gt=0, le=10_000_000)

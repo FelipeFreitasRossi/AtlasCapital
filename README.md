@@ -1,236 +1,142 @@
 # AtlasCapital 📈
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Node.js Version](https://img.shields.io/badge/Node.js-18%2B-green)](https://nodejs.org/)
-[![Python Version](https://img.shields.io/badge/Python-3.11%2B-blue)](https://www.python.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-20%2B-green)](https://nodejs.org/)
+[![Python](https://img.shields.io/badge/Python-3.11%2B-blue)](https://www.python.org/)
 [![MongoDB](https://img.shields.io/badge/MongoDB-Atlas-brightgreen)](https://www.mongodb.com/atlas)
-[![Vite](https://img.shields.io/badge/Vite-React-646CFF)](https://vitejs.dev/)
-[![Deploy](https://img.shields.io/badge/Deploy-Netlify%20%7C%20Render-blue)](https://app.netlify.com/)
 
-**AtlasCapital** é uma aplicação web completa para gestão de carteira de investimentos. Permite cadastrar ações, acompanhar rentabilidade com gráficos interativos, exportar relatórios em PDF/Excel/CSV, simular operações, receber alertas e previsões com inteligência artificial mockada.
+**AtlasCapital** é uma aplicação web para gestão de carteira de ações: cadastro de lançamentos com cotação real,
+dashboard com indicadores e gráficos, projeção estatística sobre preços reais, simulação "e se", alertas e
+relatórios em PDF/Excel/CSV.
 
-> 🚀 **Projeto pronto para produção** – hospedado na Netlify (frontend) e Render (backends), com MongoDB Atlas.
+> Relatório completo da última refatoração: [`RELATORIO_REFATORACAO.md`](./RELATORIO_REFATORACAO.md)
 
 ---
 
 ## ✨ Funcionalidades
 
-- 📊 **Dashboard interativo** – cards de resumo, gráfico de barras por rentabilidade (verde/vermelho) e dica de diversificação.
-- 📋 **Cadastro e gestão de ações** – ticker, quantidade, preços, data de compra, com busca automática de preço real via Yahoo Finance.
-- 📈 **Previsão de preço** – projeção estatística (regressão linear) com intervalo de confiança.
-- 🔄 **Simulação "E se"** – veja o impacto de compras/vendas hipotéticas na carteira.
-- 🔔 **Alertas personalizados** – notificações por queda percentual, preço alvo ou patrimônio total.
-- 📄 **Exportação de relatórios** – PDF, Excel (XLSX) e CSV, com pré-visualização.
-- 🔐 **Autenticação JWT** – registro, login e sessão persistente com token.
-- 📱 **Design responsivo** – tema escuro refinado, animações com GSAP, menu mobile.
+- 📊 **Dashboard** — patrimônio, investido, resultado, variação do dia, resultado por ativo (R$/%), alocação e diversificação por setor.
+- 📋 **Carteira** — cadastro com busca de cotação (Yahoo Finance), filtros, ordenação, edição e exclusão com confirmação.
+- 📈 **Previsão** — regressão linear sobre fechamentos diários **reais**, com intervalo de predição (~95%) e R².
+- 🔄 **Simulação "E se"** — impacto de compras/vendas hipotéticas, inclusive por setor.
+- 🔔 **Alertas** — queda percentual, preço-alvo e meta de patrimônio, privados por usuário.
+- 📄 **Relatórios** — PDF, Excel (.xlsx com números) e CSV (padrão Excel pt-BR).
+- 🔐 **Autenticação JWT** — bcrypt, limite de tentativas, sessão com expiração e renovação.
+- 📱 **Responsivo e acessível** — layout mobile dedicado, navegação por teclado, `prefers-reduced-motion`.
 
----
+## 🧱 Arquitetura
 
-## 🛠️ Tecnologias Utilizadas
+```
+Frontend (React + Vite, Netlify)
+   │  Authorization: Bearer <JWT>
+   ├──► API Node (Express + MongoDB, Render)   auth · carteira · cotações · histórico de preços
+   └──► API Python (FastAPI, Render)          previsão · diversificação · simulação · alertas
+                     ▲
+                     └─ valida o MESMO JWT emitido pela API Node (JWT_SECRET compartilhado)
+```
 
-### Frontend
-- **React 18 + TypeScript**
-- **Vite** – build rápido
-- **React Router DOM** – navegação SPA
-- **React Hook Form + Zod** – validação de formulários
-- **Recharts** – gráficos interativos
-- **GSAP** – animações de scroll e transições
-- **Lucide React** – ícones
-- **date-fns** – manipulação de datas
-- **jspdf / xlsx** – exportação de relatórios
+## 🛠️ Tecnologias
 
-### Backend Node.js
-- **Express.js**
-- **Mongoose** – modelagem MongoDB
-- **bcryptjs + jsonwebtoken** – autenticação JWT
-- **yahoo-finance2** – cotações reais
-- **node-cron** – atualização automática de preços
+| Camada | Stack |
+| --- | --- |
+| Frontend | React 18, TypeScript, Vite, React Router 7, React Hook Form + Zod, Recharts, lucide-react, jsPDF, SheetJS |
+| API Node | Express 5, Mongoose 9, bcryptjs, jsonwebtoken, yahoo-finance2, node-cron |
+| API Python | FastAPI, NumPy, PyJWT |
+| Banco | MongoDB Atlas (usuários e ações); arquivo JSON para alertas (ver limitações) |
 
-### Backend Python (FastAPI)
-- **FastAPI** – API de IA e relatórios
-- **APScheduler** – agendamento de alertas
-- **pandas / numpy** – análise de dados
-- **matplotlib** – geração de gráficos em PDF
-- **reportlab** – relatórios PDF
-- **openpyxl** – exportação Excel
+## 🚀 Rodando localmente
 
-### Banco de Dados
-- **MongoDB Atlas** – armazenamento de usuários, ações e alertas (JSON simulado para alertas no Python)
+Pré-requisitos: Node.js 20+, Python 3.11+, MongoDB (local ou Atlas).
 
-### DevOps
-- **Netlify** – hospedagem frontend (SPA)
-- **Render** – hospedagem backends (Node.js e Python)
-- **GitHub** – controle de versão
-
----
-
-## 📦 Pré-requisitos
-
-Antes de rodar o projeto localmente, você precisa ter instalado:
-
-- **Node.js** (v18 ou superior) – [Download](https://nodejs.org/)
-- **Python** (v3.11 ou superior) – [Download](https://www.python.org/)
-- **MongoDB** (local) ou uma conta no **MongoDB Atlas** – [Atlas](https://www.mongodb.com/atlas)
-- **Git** – [Download](https://git-scm.com/)
-
----
-
-## 🚀 Instalação e Configuração Local
-
-### 1. Clone o repositório
+### 1. API Node
 
 ```bash
-git clone https://github.com/FelipeFreitasRossi/AtlasCapital.git
-cd AtlasCapital
-
-2. Backend Node.js
 cd backend-node
+cp .env.example .env        # preencha MONGO_URI e JWT_SECRET
 npm install
-# Crie um arquivo .env com as variáveis (veja o exemplo abaixo)
-npm run dev
+npm run dev                 # http://localhost:5000/api/health
+```
 
-.env (backend-node)
-MONGO_URI=mongodb+srv://<usuario>:<senha>@<cluster>.mongodb.net/?appName=BancoProjeto
-JWT_SECRET=sua_chave_secreta
-PORT=5000
+### 2. API Python
 
-3. Backend Python (FastAPI)
+```bash
 cd backend-python
-python -m venv venv
-source venv/bin/activate  # Linux/Mac
-# ou venv\Scripts\activate  # Windows
+python -m venv venv && source venv/bin/activate   # Windows: venv\Scripts\activate
 pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
+cp .env.example .env        # JWT_SECRET = o MESMO valor da API Node
+uvicorn app.main:app --reload --port 8000        # http://localhost:8000/docs
+```
 
-.env (backend-python)
-MONGO_URI=mongodb+srv://<usuario>:<senha>@<cluster>.mongodb.net/?appName=BancoProjeto
-SECRET_KEY=outra_chave_secreta
+> Em desenvolvimento, se `JWT_SECRET` não for definido em nenhum dos dois serviços, ambos usam o mesmo segredo de
+> desenvolvimento e funcionam juntos. Em produção o segredo é obrigatório.
 
-4. Frontend (React + Vite)
+### 3. Frontend
+
+```bash
 cd frontend
+cp .env.example .env.local
 npm install
-# Crie um arquivo .env.local para desenvolvimento (opcional)
-npm run dev
+npm run dev                 # http://localhost:5173
+```
 
-.env.local (frontend – desenvolvimento)
-VITE_NODE_API_URL=http://localhost:5000/api
-VITE_PYTHON_API_URL=http://localhost:8000/api
+## 🧪 Testes
 
-5. Acesse a aplicação
-Frontend: http://localhost:5173
+```bash
+cd backend-node   && npm test                       # node:test (validação, rate limit, dados de mercado)
+cd backend-python && pip install -r requirements-dev.txt && pytest   # lógica + testes HTTP
+cd frontend       && npm test && npm run typecheck  # utilitários + tipos
+```
 
-Node API: http://localhost:5000/api
+## 🌐 Deploy
 
-Python API: http://localhost:8000/docs (Swagger)
+### Variáveis de ambiente
 
-🌐 Deploy (Hospedagem)
-Frontend – Netlify
-Conecte o repositório ao Netlify.
+| Serviço | Variável | Obrigatória | Observação |
+| --- | --- | --- | --- |
+| Node (Render) | `MONGO_URI` | sim | String do MongoDB Atlas |
+| Node (Render) | `JWT_SECRET` | sim | Longo e aleatório (≥ 32 caracteres) |
+| Node (Render) | `CORS_ORIGINS` | não | Padrão: Netlify de produção + localhost |
+| Python (Render) | `JWT_SECRET` | sim (alertas) | **Igual** ao da API Node |
+| Python (Render) | `CORS_ORIGINS` | não | Igual ao da API Node |
+| Python (Render) | `ALERTS_DATA_FILE` | recomendado | Caminho em disco persistente |
+| Netlify | `VITE_NODE_API_URL` / `VITE_PYTHON_API_URL` | não | Padrão: URLs de produção |
 
-Configure:
+- **Netlify**: base `frontend`, build `npm run build`, publish `dist`. Cabeçalhos de segurança/CSP em `frontend/netlify.toml`.
+- **Render (Node)**: root `backend-node`, build `npm install`, start `npm start`.
+- **Render (Python)**: root `backend-python`, build `pip install -r requirements.txt`, start `uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
 
-Base directory: frontend
+🔗 Produção: [atlascapitalbr.netlify.app](https://atlascapitalbr.netlify.app) ·
+[API Node](https://atlascapital-node-api.onrender.com/api/health) ·
+[API Python](https://atlascapital-python-api.onrender.com/api/health)
 
-Build command: npm run build
+## 📁 Estrutura
 
-Publish directory: dist
-
-Adicione as variáveis de ambiente:
-
-VITE_NODE_API_URL = https://seu-node.onrender.com/api
-
-VITE_PYTHON_API_URL = https://seu-python.onrender.com/api
-
-Backend Node.js – Render
-Crie um Web Service apontando para o repositório.
-
-Root Directory: backend-node
-
-Build Command: npm install
-
-Start Command: npm start
-
-Variáveis:
-
-MONGO_URI (MongoDB Atlas)
-
-JWT_SECRET
-
-Backend Python – Render
-Crie um Web Service.
-
-Root Directory: backend-python
-
-Build Command: pip install -r requirements.txt
-
-Start Command: uvicorn app.main:app --host 0.0.0.0 --port $PORT
-
-Variáveis:
-
-MONGO_URI
-
-SECRET_KEY
-
-Banco de Dados – MongoDB Atlas
-Crie um cluster gratuito (M0).
-
-Adicione 0.0.0.0/0 em Network Access (ou os IPs do Render).
-
-Copie a string de conexão e use nos backends.
-
-🔗 Links do projeto em produção:
-
-Frontend: https://atlascapitalbr.netlify.app
-
-Node API: https://atlascapital-node-api.onrender.com
-
-Python API: https://atlascapital-python-api.onrender.com
-
-📁 Estrutura do Projeto
+```
 AtlasCapital/
-├── frontend/                # React + Vite
-│   ├── src/
-│   │   ├── components/      # Componentes reutilizáveis
-│   │   ├── pages/           # Páginas (Dashboard, Carteira, etc.)
-│   │   ├── services/        # APIs e serviços
-│   │   ├── context/         # Contextos (Auth, Calendar)
-│   │   ├── hooks/           # Hooks customizados
-│   │   └── types/           # Tipagens TypeScript
-│   ├── public/
-│   └── package.json
-├── backend-node/            # Express + Mongoose
-│   ├── src/
-│   │   ├── models/          # Modelos (User, Stock)
-│   │   ├── routes/          # Rotas da API
-│   │   ├── services/        # Lógica de negócio
-│   │   └── middleware/      # Autenticação
-│   ├── .env.example
-│   └── package.json
-├── backend-python/          # FastAPI
-│   ├── app/
-│   │   ├── routers/         # Endpoints (forecast, alerts, etc.)
-│   │   ├── services/        # Lógica de IA e relatórios
-│   │   └── models/          # Pydantic schemas
-│   ├── requirements.txt
-│   └── .env.example
-└── README.md
+├── frontend/          # React + Vite (ver frontend/README.md)
+├── backend-node/      # Express + Mongoose
+│   ├── src/config     # variáveis de ambiente
+│   ├── src/lib        # validação, rate limit, dados de mercado (puros e testados)
+│   ├── src/middleware # auth, segurança, erros
+│   ├── src/models     # User, Stock
+│   ├── src/routes     # /api/auth, /api/stocks, /api/market
+│   ├── src/services   # autenticação e cotações
+│   └── test/
+├── backend-python/    # FastAPI
+│   ├── app/routers    # forecast, diversification, simulate, alerts
+│   ├── app/*_logic.py # regras de negócio puras
+│   └── tests/
+└── RELATORIO_REFATORACAO.md
+```
 
-🤝 Contribuição
-Contribuições são bem-vindas! Siga os passos:
+## ⚠️ Aviso
 
-Fork este repositório.
+As projeções e análises são estatísticas e ilustrativas. Não constituem recomendação de investimento.
 
-Crie uma branch para sua feature (git checkout -b feature/nova-funcionalidade).
+## 📝 Licença
 
-Commit suas alterações (git commit -m 'Adiciona nova funcionalidade').
+MIT — veja [LICENSE](./LICENSE).
 
-Push para a branch (git push origin feature/nova-funcionalidade).
+## 💬 Contato
 
-Abra um Pull Request.
-
-📝 Licença
-Este projeto está licenciado sob a licença MIT. Veja o arquivo LICENSE para mais detalhes.
-
-💬 Contato
-Felipe Freitas Rossi
-GitHub
+Felipe Freitas Rossi — [GitHub](https://github.com/FelipeFreitasRossi)

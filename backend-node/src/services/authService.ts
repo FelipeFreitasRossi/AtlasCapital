@@ -2,7 +2,7 @@
 
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import type { SignOptions } from 'jsonwebtoken';
+import type { JwtPayload, SignOptions } from 'jsonwebtoken';
 import User from '../models/User';
 import type { IUser } from '../models/User';
 import { config } from '../config/env';
@@ -50,7 +50,7 @@ export function verifyToken(token: string): TokenPayload {
   // continuam válidos até expirarem para ninguém ser deslogado no deploy.
   const decoded = jwt.verify(token, config.jwtSecret, { algorithms: ['HS256'] });
   if (typeof decoded !== 'object' || decoded === null) throw new Error('Token inválido.');
-  const payload = decoded as jwt.JwtPayload & Partial<TokenPayload>;
+  const payload = decoded as JwtPayload & Partial<TokenPayload>;
   if (payload.iss !== undefined && payload.iss !== JWT_ISSUER) throw new Error('Emissor inválido.');
   if (payload.aud !== undefined && payload.aud !== JWT_AUDIENCE) throw new Error('Audiência inválida.');
   const userId = payload.userId ?? payload.sub;
