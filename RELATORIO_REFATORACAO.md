@@ -156,7 +156,7 @@ contratos entre módulos), mas não os tipos exatos das bibliotecas externas.
 ## 10. Pendências
 
 - **Validar na sua máquina** (por ordem): `npm install && npm run typecheck && npm test && npm run build` no frontend; `npm install && npm test && npm run typecheck` no Node; `pip install -r requirements-dev.txt && pytest` no Python; depois testar o fluxo completo no navegador (cadastro → onboarding → nova ação com "Buscar cotação" → dashboard → previsão → simulação → alertas → relatórios → logout), em celular e desktop.
-- Pontos de maior risco a conferir no build: props de `react-day-picker` 10 (`captionLayout`, `startMonth/endMonth`, `disabled`, `autoFocus`), área de faixa do Recharts (`Area` com `[min, max]`) e a chamada `yahooFinance.chart(...)`.
+- Pontos de maior risco a conferir no build: props de `react-day-picker` 10 (`captionLayout`, `startMonth/endMonth`, `disabled`, `autoFocus`), área de faixa do Recharts (`Area` com `[min, max]`) e a chamada `yahooFinance.chart(...)`. Depois do deploy no Netlify, abra o console do navegador e exporte um PDF e um Excel: se a nova CSP (`frontend/netlify.toml`) bloquear algo, o console mostra exatamente a diretiva a ajustar.
 - Rodar `npm audit`: `jspdf@2.5.2` tem avisos de DoS corrigidos na 3.x (as funções afetadas não recebem dados do usuário aqui) e `xlsx@0.18.5` (última no npm) tem falhas que afetam apenas a *leitura* de planilhas, que o app não faz.
 - Mover alertas para o MongoDB (resolve a persistência e permite verificação em segundo plano junto com o cron de cotações).
 - Considerar cookie `httpOnly` para o token com domínio próprio para frontend e APIs.
